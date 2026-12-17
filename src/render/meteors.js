@@ -66,19 +66,60 @@ void main(){
 // The surface event lives on the spinning parent. Debris follows short
 // parabolas in the local tangent frame. The front travels over the sphere.
 const ejecta=glsl+`
+uniform vec2 drift;
 uniform float elapsed,strength;
 uniform vec2 res;
 varying vec4 tint;
 attribute vec3 extra;
 void main(){
-  float life=.38+extra.x*1.52,t=elapsed/life;
-  vec3 p=position*vec3(.29,.29,.65)*t*strength;
-  p.z-=.61*t*t*strength;
+  float life=.45+extra.x*2.35,t=min(1.,elapsed/life);
+  vec2 xy=(position.xy*.26+drift*.13)*elapsed*strength;
+  float h=.15*elapsed*(life-elapsed)*strength;
+  vec3 p=normalize(vec3(xy,1.))*(1.031+h)-vec3(0.,0.,1.);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(res.y*strength*(.004+.016*extra.y)*(1.-t*.52)/max(.15,-mv.z),1.,28.);
   vec3 c=mix(vec3(2.,.39,.087),vec3(1.27,1.13,.69),extra.z);
-  tint=vec4(c,1.-smoothstep(.35,1.,t));
+  tint=vec4(mix(c,vec3(.78,.12,.016),t),1.-smoothstep(.62,1.,t));
+}`;
+// A low rolling curtain follows the globe. Hotter material rises downrange.
+const plumeVertex=`
+uniform float elapsed,strength;
+uniform vec2 drift;
+varying vec2 tex;
+varying vec3 state;
+void main(){
+  float id=float(gl_InstanceID);
+  float seed=fract(sin(id*78.23+1.)*4357.1);
+  float dust=step(17.5,id);
+  float t=max(0.,elapsed-.04-seed*mix(.65,.13,dust));
+  float growth=1.-exp(-t*1.6);
+  float a=id*2.39996;
+  vec2 radial=vec2(cos(a),sin(a));
+  vec2 xy=radial*mix(.085*growth,(.22+.09*seed)*(1.-exp(-t*1.2)),dust);
+  xy+=drift*growth*mix(.17,.055,dust);
+  float h=mix((.09+.23*seed)*growth+.018*t,.024*growth,dust);
+  vec3 p=normalize(vec3(xy*strength,1.))*(1.033+h*strength)-vec3(0.,0.,1.);
+  vec4 mv=modelViewMatrix*vec4(p,1.);
+  float radius=(.055+.066*seed)*(.4+growth+.12*t)*strength;
+  mv.xy+=position.xy*2.*radius*smoothstep(0.,.16,t);
+  gl_Position=projectionMatrix*mv;
+  tex=uv*2.-1.;
+  state=vec3(t,seed,dust);
+}`;
+const plumeFrag=glsl+`
+varying vec2 tex;
+varying vec3 state;
+void main(){
+  float r=dot(tex,tex);
+  if(r>1.)discard;
+  float t=state.x;
+  float n=fbm4(vec3(tex*2.4+state.y*41.,state.y*13.+t*.65));
+  float density=smoothstep(.04,.68,1.-r+1.28*(n-.56))*(1.-r);
+  float heat=exp(-t*2.3)*(1.-.85*state.z);
+  vec3 ash=mix(vec3(.065,.048,.055),vec3(.61,.49,.39),n*n+.14*tex.y+.12);
+  vec3 ember=mix(vec3(.7,.064,.008),vec3(2.8,1.56,.53),smoothstep(.24,.73,n));
+  gl_FragColor=vec4(ash+ember*heat,density*.74*(1.-smoothstep(1.1,4.3,t)));
 }`;
 const rippleVertex=`
 uniform float elapsed,strength;
@@ -94,7 +135,7 @@ const rippleFrag=`
 uniform float elapsed;
 varying vec2 st;
 void main(){
-  float d=st.y-.59;
+  float d=st.y-.59+.022*sin(st.x*69.115)+.013*sin(st.x*157.08);
   float l=exp(-abs(d)*28.)+.46*exp(-abs(d+.16)*48.)+.19*exp(-abs(d)*5.);
   vec3 c=mix(vec3(1.48,.59,.14),vec3(.41,.88,1.2),smoothstep(.15,1.,elapsed));
   gl_FragColor=vec4(c,1.15*l*exp(-elapsed*1.82));
@@ -123,6 +164,13 @@ const data=particleSeed();
 function projectile(host,surface,common){
   const u={...common,...uniforms({ice:0,size:.025,span:.91,alpha:1,axis:new T.Vector3(),elapsed:0,strength:1})};
   const trail=group(host),hit=group(surface);
+  u.drift={value:new T.Vector2()};
+  const quad=new T.PlaneGeometry(1,1);
+  const plume=new T.InstancedBufferGeometry();
+  plume.index=quad.index;
+  plume.attributes=quad.attributes;
+  plume.instanceCount=56;
+  mesh(hit,plume,shader(u,plumeFrag,{transparent:true,depthWrite:false},plumeVertex),9).frustumCulled=false;
   const stone=mesh(trail,new T.IcosahedronGeometry(1,4),shader(u,ablatingStone,{},rockVertex),7);
   const streak=mesh(trail,new T.PlaneGeometry(1,1,1,32),
     shader(u,wakeFrag,{...add,side:T.DoubleSide,forceSinglePass:true},wakeVertex),8);
@@ -225,17 +273,21 @@ export class Showers {
           this.scars.length=Math.min(this.scars.length,10);
           s.hit.position.copy(s.q);
           s.hit.quaternion.setFromUnitVectors(Z,s.q);
+          const incoming=u.axis.value.clone().negate()
+            .applyQuaternion(this.surface.quaternion.clone().invert())
+            .applyQuaternion(s.hit.quaternion.clone().invert());
+          u.drift.value.set(incoming.x,incoming.y);
           if(visible)sound?.(s.manual?'crater':'rumble');
         }
         u.elapsed.value=after;
         const size=u.strength.value;
         s.blast.scale.setScalar(size*(.31+.64*ease(0,.24,after)));
         s.fire.scale.setScalar(size*(.14+.52*ease(0,1.8,after)));
-        s.blast.material.uniforms.opacity.value=1.46*Math.exp(-after*4.6);
+        s.blast.material.uniforms.opacity.value=3.8*Math.exp(-after*19)+1.3*Math.exp(-after*4.6);
         s.fire.material.uniforms.opacity.value=1.2*Math.exp(-after*1.79);
         s.hit.visible=visible;
       }
-      if(f>=1&&(!s.impact||after>2.55))s.active=s.hit.visible=s.trail.visible=false;
+      if(f>=1&&(!s.impact||after>5))s.active=s.hit.visible=s.trail.visible=false;
     }
   }
 }
