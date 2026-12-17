@@ -459,7 +459,7 @@ function explore(){
   showField();mode='explore';run=structuredClone(unlocked)||{seed:rand(1,50),genes:[0]};
   water=gene(2)?.61:.5;bio=1;tool='rotate';forgeOpen=W>=900&&H>570;collapse=-1;
   worldStage=4;autoSpin=true;explorerHUD();
-  if(!meteorTried)toast('Select Meteor, then click Astra to launch a meteor.',6);
+  if(!meteorTried)toast('Drag to rotate. Click Astra to launch a meteor.',6);
 }
 let meteorTried=load('meteorTried',false);
 const stops=World.views?.map(v=>v[1])||[0,.34,.635,.958];
@@ -553,7 +553,7 @@ function explorerHUD(){
     <div class="forge-bottom">
       <div class="powers">
         <button class="pill ${tool==='impact'?'active':!meteorTried?'meteor-guide':''}" data-a="impact"
-          aria-pressed="${tool==='impact'}" title="Select Meteor, then click Astra to choose the impact site.">
+          aria-pressed="${tool==='impact'}" title="Return to Astra’s orbit. Drag to rotate or click to launch a meteor.">
           ${icon('bolt')}Meteor
         </button>
         ${round('sun','Change light','sun')}
@@ -585,7 +585,7 @@ function updateForge(){
   for(const [i,el] of [...$('hud').querySelectorAll('.stop')].entries()){
     el.classList.toggle('active',nearest===i);
   }
-  const hint=touring?'Tour in progress':tool==='impact'?'Click Astra to strike':z<.15?'Select a world':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
+  const hint=touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&z<=.56?'Drag to rotate · Click to strike':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
   if($('exploreHint').textContent!==hint)$('exploreHint').textContent=hint;
 }
 function strike(x,y){
@@ -593,7 +593,7 @@ function strike(x,y){
   const n=universe.aim(x,y,W,H);
   if(!n)return toast('Aim at the planet surface');
   universe.showers.launch(n,true);Sound.fx('pass');
-  if(!meteorTried){meteorTried=true;save('meteorTried',true);$('toast').style.opacity=0;toastTime=0;}
+  if(!meteorTried){meteorTried=true;save('meteorTried',true);$('hud').querySelector('.meteor-guide')?.classList.remove('meteor-guide');$('toast').style.opacity=0;toastTime=0;}
 
 }
 function moveTarget(e){
@@ -616,6 +616,10 @@ field.addEventListener('pointermove',e=>{
   }
   if(mode==='run'&&(e.pointerType==='mouse'||held?.id===e.pointerId))moveTarget(e);
   if(mode==='explore'&&held?.id===e.pointerId){
+    if(held.canStrike){
+      if(!e.shiftKey&&Math.hypot(e.clientX-held.x,e.clientY-held.y)<held.threshold)return;
+      held.canStrike=false;
+    }
     universe?.drag(e.clientX-held.x,e.clientY-held.y,e.shiftKey||held.right);
     held.x=e.clientX;held.y=e.clientY;
   }
@@ -642,16 +646,25 @@ field.addEventListener('pointerdown',e=>{
       const hit=universe.screenLabels(W,H).find(p=>Math.hypot(e.clientX-p.x,e.clientY-p.y)<p.r+12);
       if(hit){selectBody(hit.i);return}
     }
-    if(tool==='impact'&&collapse<0&&e.button===0){strike(e.clientX,e.clientY);return}
   }
   held={id:e.pointerId,x:e.clientX,y:e.clientY,right:e.button===2};
+  if(mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
+    universe.zoom>=.15&&universe.zoom<=.56&&worldStage>=.7){
+    held.canStrike=true;
+    held.threshold=e.pointerType==='touch'?10:5;
+  }
   if(mode==='run'){
     moveTarget(e);
     if(e.pointerType==='mouse')doDash();
   }
 });
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])field.addEventListener(ev,e=>{
-  fingers.delete(e.pointerId);if(held?.id===e.pointerId)held=null;
+  fingers.delete(e.pointerId);
+  if(held?.id!==e.pointerId)return;
+  const press=held;
+  held=null;
+  if(ev==='pointerup'&&press.canStrike&&mode==='explore'&&!modal&&!e.shiftKey&&collapse<0&&
+    Math.hypot(e.clientX-press.x,e.clientY-press.y)<press.threshold)strike(e.clientX,e.clientY);
 });
 field.addEventListener('wheel',e=>{
   if(modal||!['explore','run','menu'].includes(mode))return;
