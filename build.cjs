@@ -22,4 +22,6 @@ const result=read('index.html')
   .replace(/<script defer .*?<\/script>/g,'')
   .replace('</body>',()=>'<script>\n"use strict";\n'+js.replace(/<\/script/gi,'<\\/script')+'\n</script>\n</body>');
 fs.writeFileSync('Astra-Evolve.html',result);
+fs.mkdirSync('public',{recursive:true});
+fs.writeFileSync('public/index.html',result);
 console.log('Offline build',Buffer.byteLength(result),'bytes');
