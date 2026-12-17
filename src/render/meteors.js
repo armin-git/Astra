@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {ImpactMap} from './impact-map.js';
 import {group,mesh,glow,points,glsl,vary,add,shader,uniforms,rng,sparkFrag,TAU,clamp,ease,mix} from './common.js';
 
 const Z=new T.Vector3(0,0,1);
@@ -210,12 +211,35 @@ export class Showers {
   constructor(host,surface,common,scars){
     this.slots=Array.from({length:7},()=>projectile(host,surface,common));
     this.scars=scars;
+    this.map=new ImpactMap();
+    this.revision=0;
     this.surface=surface;
     this.rnd=rng(806);
     this.reset();
   }
-  reset(){
-    this.scars.length=0;
+  snapshot(){
+    return {version:2,last:this.lastImpact?.toArray(),archive:this.map.encode(),hits:this.scars.map(s=>({
+      point:s.n.toArray(),radius:s.radius,manual:s.manual,at:Date.now()-1000*s.t
+    }))};
+  }
+  restore(data){
+    this.reset();
+    if(data?.version===2)this.map.restore(data.archive);
+    if(Array.isArray(data?.last)&&data.last.length===3&&data.last.every(Number.isFinite))
+      this.lastImpact=new T.Vector3().fromArray(data.last).normalize();
+    if(!Array.isArray(data?.hits))return;
+    for(const s of data.hits.slice(0,10)){
+      if(!Array.isArray(s?.point)||s.point.length!==3||!s.point.every(Number.isFinite)||
+         !Number.isFinite(s.at)||!Number.isFinite(s.radius)||s.radius<=0||s.radius>1)continue;
+      const n=new T.Vector3().fromArray(s.point);
+      if(n.lengthSq()<.5)continue;
+      this.scars.push({n:n.normalize(),radius:s.radius,manual:!!s.manual,t:Math.max(0,(Date.now()-s.at)/1000)});
+      if(s.manual&&!this.lastImpact)this.lastImpact=n.clone();
+      if(data.version!==2)this.map.stamp(this.scars.at(-1));
+    }
+  }
+  reset(keep=false){
+    if(!keep){this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++}
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
     this.turn=0;this.cursor=0;this.delay=1.35;
   }
@@ -286,10 +310,10 @@ export class Showers {
           s.landed=true;
           // Reserve the impact history for player strikes during ambient showers.
           this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:0,manual:s.manual});
-          if(this.scars.length>10){
-            const ambient=this.scars.findLastIndex(hit=>!hit.manual);
-            this.scars.splice(ambient<0?10:ambient,1);
-          }
+          this.map.stamp(this.scars[0]);
+          if(s.manual)this.lastImpact=s.q.clone();
+          if(this.scars.length>10)this.scars.pop();
+          this.revision++;
           s.hit.position.copy(s.q);
           s.hit.quaternion.setFromUnitVectors(Z,s.q);
           const incoming=u.axis.value.clone().negate()

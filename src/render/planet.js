@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {reliefGL} from './impact-map.js';
 import {glsl,shader,mesh,basicVertex,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,sparkFrag} from './common.js';
 
 const weather=`
@@ -15,10 +16,11 @@ float clouds(vec3 p){
   return sat(smoothstep(.51,.745,h+.22*(cirrus-.42))+.24*smoothstep(.43,.72,cirrus)*smoothstep(.35,.56,h));
 }
 `;
-const impactsGL=`
+const impactsGL=reliefGL+`
 uniform vec4 scars[10];
 uniform float widths[10];
 vec3 applyScars(vec3 c,vec3 q,float detailNoise){
+  c*=1.-archivedDamage(q)*(.82-.2*detailNoise);
   for(int i=0;i<10;i++){
     vec4 hit=scars[i];
     if(hit.w<0.)break;
@@ -292,7 +294,7 @@ export function ring(parent,common,radius,tint,tilt=.34,opacity=1,dust=false){
 }
 export function planet(scene,common){
   const root=group(scene),surface=group(root);
-  const bodyGeo=new T.SphereGeometry(1,192,128);
+  const bodyGeo=new T.SphereGeometry(1,320,192);
   const ringed=ring(root,common,1,[1.09,.95,1.08],.37,1,true);
   const local={...common,...uniforms({
     centerWorld:new T.Vector3(),objectLight:new T.Matrix3(),
@@ -300,7 +302,7 @@ export function planet(scene,common){
     scars:Array.from({length:10},()=>new T.Vector4(0,0,0,-1)),widths:new Float32Array(10)
   })};
   const body=mesh(surface,bodyGeo,shader(local,landFrag));
-  const clouds=mesh(surface,bodyGeo,shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
+  const clouds=mesh(surface,new T.SphereGeometry(1,192,128),shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
   clouds.scale.setScalar(1.028);
   const air=mesh(root,new T.SphereGeometry(1.26,128,80),shader(local,airFrag,{...add,side:T.BackSide}),3);
   return {root,body,surface,clouds,air,ringed,

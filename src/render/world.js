@@ -35,6 +35,9 @@ class Universe {
     this.corona=glow(host,[.22,.51,1.4],2.61,8);
     this.scars=[];
     this.showers=new Showers(host,this.planet.surface,this.common,this.scars);
+    const surfaceUniforms=this.planet.body.material.uniforms;
+    surfaceUniforms.relief={value:this.showers.map.texture};
+    for(const key of ['scars','widths','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
     this.ray=new T.Raycaster();
     this.pointer=new T.Vector2();
     this.proj=new T.Vector3();
@@ -101,7 +104,7 @@ class Universe {
     this.target=this.from=HOME;this.swap=1;this.speed=0;
     this.zoom=this.goal;
     this.muX=0;this.muY=0;
-    this.showers.reset();
+    this.showers.reset(mode==='explore');
     this.solarAngle=0;this.sunGoal=0;
     this.dragX=this.dragY=0;
     if(instant){
@@ -179,7 +182,7 @@ class Universe {
     const turn=1-ease(.37,.574,z);
     if(v.spin)this.yaw+=(motion?dt*.045:0)*turn;
     if(turn===1)this.yaw=smoothAngle(0,this.yaw);
-    p.surface.rotation.set(this.tilt*turn,this.yaw*turn,.23*turn,'ZXY');
+    p.surface.rotation.set(this.tilt,this.yaw,.23,'ZXY');
     p.ringed.axis.rotation.x=1.767+.052*Math.sin(this.time*.089)+.11*this.tilt;
     p.root.scale.setScalar(solidity);
     const common=this.common;
@@ -205,6 +208,10 @@ class Universe {
     this.seedDisc(this.look,z);
     const local=this.target===HOME&&this.swap===1&&z>.19&&z<.524&&solidity>.96&&this.look>.77;
     this.showers.tick(dt,local,mode!=='end'&&!v.skipShowers&&motion,v.onSound);
+    if(this.reliefRevision!==this.showers.revision){
+      this.showers.map.deform(p.body.geometry);
+      this.reliefRevision=this.showers.revision;
+    }
     p.tick({hero:+menu,zoom:z,age:this.look,rings:v.rings,scars:this.scars});
     // Tangent point of a unit sphere as seen by the perspective camera.
     const dist=this.cam.position.length();

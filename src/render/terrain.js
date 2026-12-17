@@ -1,9 +1,10 @@
 import * as T from 'three';
+import {reliefGL,localRelief} from './impact-map.js';
 import {glsl,clamp,ease,mix,attrs,mesh,shader,alpha} from './common.js';
 
 export const R=200000;
 export const river=x=>272+66*Math.sin(.0038*x)+43*Math.sin(.0014*x);
-export const bank=x=>118+16*Math.cos(x*.006);
+export const bank=x=>55+13*Math.cos(x*.006);
 function randomGrid(x,y){
   let v=Math.imul(x,198491317)^Math.imul(y,6542989);
   v=Math.imul(v^v>>>15,0x2c1b3c6d);v=Math.imul(v^v>>>12,0x297a2d39);
@@ -17,8 +18,8 @@ export function elevation(x,y){
   const r=Math.sqrt(x*x+y*y);
   const bend=-r*r/(2*R);
   const coast=Math.abs(y-river(x))-bank(x);
-  const urban=1-ease(1700,3050,Math.sqrt(x*x+(y-420)*(y-420)));
-  const slope=ease(2410,6100,r+680*(noise2(x*.00072,y*.00065)-.5));
+  const urban=1-ease(5550,6850,Math.hypot(x,y-420));
+  const slope=ease(5600,10200,r+1720*(noise2(x*.00072,y*.00065)-.5));
   let a=1,w=1,sum=0,px=x*.0004+105.6,py=y*.00043-72;
   for(let i=0;i<7;i++){
     const n=1-Math.abs(2*noise2(px,py)-1);
@@ -29,13 +30,16 @@ export function elevation(x,y){
     py=1.88*py-.824*px;px=nx;
   }
   const mountain=103+Math.sqrt(sum+.01)*(520+1340*ease(5200,17600,r));
-  const bay=1-ease(-.18,.21,Math.sin(x*.00042+.45)+.5*(noise2(x*.00059,y*.00046)-.5));
+  const bay=0;
   const high=(mountain*slope+sum*96)*(1-bay)-bay*170;
   const blocks=mix(-30,11.8,ease(-34,21,coast));
   return mix(high+bend,blocks,urban);
 }
 
-export const air=`
+export const air=reliefGL+`
+uniform mat3 objectLight;
+uniform vec4 scars[10];
+uniform float widths[10];
 uniform vec3 eye;
 uniform float terrainMix,seaZ,cityPower,growth;
 uniform sampler2D lightMap;
@@ -56,15 +60,29 @@ float shadowAt(vec3 v,vec3 n){
   return mix(.32+.17*vis,1.,smoothstep(.45,.495,edge));
 }
 vec3 fogAt(vec3 col,vec3 v){
+  vec3 q=normalize(objectLight*(v+vec3(0.,0.,200000.)));
+  float ash=archivedDamage(q),heat=0.;
+  for(int i=0;i<10;i++){
+    if(scars[i].w<0.)break;
+    float d=distance(q,scars[i].xyz)/widths[i];
+    float zone=1.-smoothstep(.77,1.12,d);
+    ash=max(ash,zone);
+    heat=max(heat,zone*exp(-scars[i].w*.045));
+  }
+  if(ash>.001){
+    float charred=fbm4(v*.029);
+    col=mix(col,col*vec3(.27,.19,.16)+.046*charred,ash);
+    col+=vec3(1.7,.35,.034)*heat*(.12+exp(-55.*abs(charred-.54)));
+  }
   vec3 d=v-eye;
   float l=length(d);
   float day=smoothstep(-.21,.16,dawn);
   float haze=1.-exp(-l*.000172*exp(-max(.0,v.z)*.00013));
   float nearFog=1.-exp(-l*.00028);
   float towards=pow(sat(dot(d/l,lightDir)),5.);
-  vec3 cloud=mix(vec3(.056,.096,.22),vec3(.397,.552,.776),day);
+  vec3 cloud=mix(vec3(.056,.096,.22),vec3(.71,.55,.44),day);
   cloud+=day*vec3(.48,.176,.053)*towards;
-  vec3 horizon=mix(vec3(.085,.14,.28),vec3(1.01,.764,.66),day);
+  vec3 horizon=mix(vec3(.085,.14,.28),vec3(.81,.51,.37),day);
   horizon+=day*vec3(.19,.052,.02)*towards;
   col=mix(col,cloud,.54*nearFog);
   return mix(col,horizon,haze*haze);
@@ -78,10 +96,11 @@ vec3 lightAt(vec3 n,vec3 v){
   return (.68+.32*sky)*fill+sun*diffuse*shadowAt(v,n);
 }
 `;
-const groundVertex=`
+const groundVertex=localRelief+`
 varying vec3 loc,norm;
 void main(){
   loc=position;
+  loc.z+=displacement(loc);
   norm=normal;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(loc,1.);
 }
@@ -103,6 +122,9 @@ void main(){
   forest=mix(vec3(.32,.217,.153),forest,growth);
   vec3 stone=mix(vec3(.22,.19,.205),vec3(.52,.474,.44),detailA);
   vec3 col=mix(forest,stone,smoothstep(.1,.47,slope+.17*moss));
+  vec3 sand=mix(vec3(.38,.205,.114),vec3(.92,.703,.47),detailA);
+  sand=mix(sand,vec3(.42,.192,.103),smoothstep(170.,1580.,loc.z));
+  col=mix(sand,col,.32*smoothstep(.57,.76,moss));
   col=mix(col,vec3(.922,.89,.93),smoothstep(1210.,1620.,loc.z+370.*detailA-410.*slope));
   col=mix(col,vec3(.696,.55,.36),1.-smoothstep(3.,10.,loc.z-seaZ));
   col*=.5+.46*detailA+.46*gravel;
@@ -141,7 +163,7 @@ void main(){
   reflection+=mix(vec3(.15,.74,1.),vec3(1.28,.64,.3),vertical)*pow(plank,6.)*ripples*cityPower;
   vec3 color=mix(waterColor,reflection,fac)*(.21+day*.79);
   float eq=abs(q.y-(272.+66.*sin(.0038*q.x)+43.*sin(.0014*q.x)));
-  float bank=118.+16.*cos(q.x*.006);
+  float bank=55.+13.*cos(q.x*.006);
   float edge=smoothstep(-9.,11.,eq-bank+perturb.x*11.)*(1.-smoothstep(900.,2050.,length(q)));
   color+=vec3(.22,.44,.39)*edge*(.25+day);
   float lights=pow(nv(vec3(.07*q.x+perturb.y,.136*q.y+tm*.09,14.)),5.);

@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {ImpactMap} from '../src/render/impact-map.js';
+import {Showers} from '../src/render/meteors.js';
+
+const center=new T.Vector3(0,0,1);
+function world(){
+  const surface=new T.Group();
+  const showers=new Showers(new T.Group(),surface,{},[]);
+  return showers;
+}
+function strike(s,n){
+  s.launch(n,true);
+  s.tick(1.2,false,false);
+}
+
+test('Repeated strikes deepen a basin, raise its rim and leave remote terrain intact',()=>{
+  const m=new ImpactMap(),sphere=new T.SphereGeometry(1,80,60);
+  const hit={n:center,radius:.1786,manual:true};
+  const rim=new T.Vector3(Math.sin(.173),0,Math.cos(.173));
+  m.stamp(hit);
+  const first=m.height(center);
+  assert.ok(first<0&&m.height(rim)>0);
+  m.stamp(hit);m.deform(sphere);
+  assert.ok(m.height(center)<first);
+  assert.ok(sphere.attributes.position.getZ(30*81+20)<.98);
+  assert.equal(m.height(center.clone().negate()),0);
+  for(let i=0;i<18;i++)m.stamp(hit);
+  assert.ok(m.height(center)>-.1);
+  m.clear();m.deform(sphere);
+  assert.ok(sphere.attributes.position.getZ(30*81+20)>.999);
+});
+
+test('Orbit, terrain transition, tour reset and reload preserve more than ten sites',()=>{
+  const s=world();
+  strike(s,center);
+  const h=s.map.height(center);
+  for(let i=0;i<14;i++)strike(s,new T.Vector3(Math.cos(i),Math.sin(i),0));
+  assert.equal(s.scars.length,10);
+  s.tick(20,false,false);
+  s.reset(true);
+  s.tick(.3,true,false);
+  const data=JSON.parse(JSON.stringify(s.snapshot()));
+  const restored=world();
+  restored.restore(data);
+  assert.deepEqual(restored.map.data,s.map.data);
+  assert.equal(restored.map.height(center),h);
+  assert.ok(restored.lastImpact.distanceTo(s.lastImpact)<1e-6);
+  assert.ok(restored.scars[0].t>=20);
+  restored.reset();
+  assert.equal(restored.map.height(center),0);
+  assert.equal(restored.lastImpact,null);
+});
+
+test('Relief wraps across longitude seam and supports both poles',()=>{
+  for(const n of [new T.Vector3(-1,0,0),new T.Vector3(0,1,0),new T.Vector3(0,-1,0)]){
+    const m=new ImpactMap();
+    m.stamp({n,radius:.18,manual:true});
+    assert.ok(m.height(n)<-.01);
+    assert.equal(m.height(n.clone().negate()),0);
+  }
+});
+
+test('Forge restores the same world and manual strike after a fresh browser session',async()=>{
+  const {default:vm}=await import('node:vm');
+  const {readFileSync}=await import('node:fs');
+  const data=new Map();
+  const game=readFileSync('game.js','utf8');
+  function open(){
+    const noop=()=>{},nodes={};
+    const node=()=>({style:{},dataset:{},addEventListener:noop,getContext:()=>({setTransform:noop}),
+      querySelectorAll:()=>[],querySelector:()=>null});
+    const model={showers:world(),reset(){this.showers.reset();this.yaw=this.tilt=this.sunGoal=0},
+      resize:noop,screenLabels:()=>[],render:()=>true,focus:noop,navigate:noop,zoom:.34,target:3};
+    const context=vm.createContext({
+      document:{body:node(),getElementById:id=>nodes[id]??=node(),addEventListener:noop},
+      window:{addEventListener:noop},innerWidth:1440,innerHeight:850,devicePixelRatio:1,
+      localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},
+      performance,Math,matchMedia:()=>({matches:false}),requestAnimationFrame:noop,
+      structuredClone,Sound:{start:noop,set:noop,fx:noop,title:()=>''},World:{create:()=>model,worlds:[]},
+      assert,console
+    });
+    vm.runInContext(game,context);
+    vm.runInContext('explore()',context);
+    return {model,eval:code=>vm.runInContext(code,context)};
+  }
+  const first=open();
+  const seed=first.eval('run.seed');
+  first.eval('water=.39;bio=.65;autoSpin=false;universe.yaw=.27');
+  strike(first.model.showers,center);
+  first.eval('drawWorld(.01);fly(3);fly(1);drawWorld(.01)');
+  const second=open();
+  assert.equal(second.eval('run.seed'),seed);
+  assert.equal(second.eval('water'),.39);
+  assert.equal(second.eval('bio'),.65);
+  assert.equal(second.model.yaw,.27);
+  assert.ok(second.model.showers.map.height(center)<-.01);
+  assert.ok(second.model.showers.lastImpact.equals(center));
+});

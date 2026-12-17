@@ -198,8 +198,16 @@ function round(a,label,ico,kind=''){
 const settingsBtn=()=>btn('settings','Settings','settings');
 const helpBtn=()=>btn('help','How to play','book');
 const fsBtn=()=>round('fullscreen','Full screen',document.fullscreenElement?'shrink':'full');
+let previewWorld=null;
 function home(){
+  saveForge();
   document.body.className='';universe?.reset('menu');fingers.clear();touring=false;
+  previewWorld=load('forge',null);
+  if(previewWorld?.origin!==(unlocked?.seed??null)||!Number.isFinite(previewWorld?.seed))previewWorld=null;
+  if(universe&&previewWorld){
+    universe.showers.restore(previewWorld.damage);
+    universe.yaw=previewWorld.yaw||0;universe.tilt=previewWorld.tilt||0;
+  }
   mode='menu';hiddenUI=false;modal='';keys.clear();held=null;
   panel('');$('hud').hidden=true;
   noticeTime=0;$('notice').style.opacity=0;
@@ -311,6 +319,15 @@ function action(a){
     case 'dash':doDash();return;
     case 'explore':explore();return;
     case 'forge':forgeOpen=!forgeOpen;explorerHUD();return;
+    case 'lastImpact':{
+      const n=universe?.showers.lastImpact;
+      if(!n)return;
+      stopTour();autoSpin=false;
+      universe.focus(3);universe.navigate(.34);
+      universe.yaw=-Math.atan2(n.x,n.z);universe.tilt=Math.asin(clamp(n.y,-1,1));
+      universe.panX=universe.panY=0;
+      saveForge();explorerHUD();return;
+    }
     case 'impact':
       stopTour();
       tool=tool==='rotate'?'impact':'rotate';
@@ -329,8 +346,8 @@ function action(a){
         collapse=0;Sound.fx('boom');
       }
       return;
-    case 'spin':autoSpin=!autoSpin;explorerHUD();return;
-    case 'sun':if(universe)universe.sunGoal+=Math.PI/2;return;
+    case 'spin':autoSpin=!autoSpin;saveForge();explorerHUD();return;
+    case 'sun':if(universe)universe.sunGoal+=Math.PI/2;saveForge();return;
     case 'tour':if(touring)stopTour();else startTour();return;
     case 'ui':showUI=!showUI;explorerHUD();return;
     case 'far':zoomBy(-.069);return;
@@ -352,7 +369,7 @@ document.addEventListener('input',e=>{const el=e.target;
   if(el.id==='age')worldStage=Number(el.value);
   if(el.id==='water')water=el.value/100;
   if(el.id==='bio')bio=el.value/100;
-  if(mode==='explore')$('ageName').textContent=eras[Math.round(worldStage)][0];
+  if(mode==='explore'){$('ageName').textContent=eras[Math.round(worldStage)][0];saveForge()}
   if(e.target.id==='volume'){cfg.volume=e.target.value/100;pref()}});
 document.addEventListener('fullscreenchange',()=>{if(mode==='menu')menu();if(mode==='explore')explorerHUD();if(modal)panel(modal)});
 window.addEventListener('resize',resize);
@@ -455,10 +472,37 @@ function finish(win){
   }else{panel('lost');Sound.fx('boom')}
   scatter(player,win?'#97ffff':'#ff4b67',130,S*.5,1);
 }
+let savedRevision=-1,forgeClock=0;
+function saveForge(){
+  if(mode!=='explore'||!universe||touring)return;
+  const {showers,yaw,tilt,sunGoal}=universe;
+  const state={seed:run.seed,genes:run.genes,origin:unlocked?.seed??null,
+    water,bio,worldStage,autoSpin,yaw,tilt,sunGoal,damage:showers.snapshot()};
+  try{
+    localStorage.setItem('astra.v1.forge',JSON.stringify(state));
+    savedRevision=showers.revision;
+  }catch{
+    savedRevision=showers.revision;
+    toast('World changes could not be saved. Check browser storage.',5);
+  }
+  forgeClock=0;
+}
+window.addEventListener('pagehide',saveForge);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveForge()});
 function explore(){
   showField();mode='explore';run=structuredClone(unlocked)||{seed:rand(1,50),genes:[0]};
   water=gene(2)?.61:.5;bio=1;tool='rotate';forgeOpen=W>=900&&H>570;collapse=-1;
-  worldStage=4;autoSpin=true;explorerHUD();
+  worldStage=4;autoSpin=true;
+  const s=load('forge',null);
+  if(universe&&s?.origin===(unlocked?.seed??null)&&Array.isArray(s.genes)&&
+     [s.seed,s.water,s.bio,s.worldStage,s.yaw,s.tilt,s.sunGoal].every(Number.isFinite)){
+    run.seed=s.seed;run.genes=s.genes;
+    water=clamp(s.water,0,1);bio=clamp(s.bio,0,1);worldStage=clamp(s.worldStage,0,4);
+    autoSpin=!!s.autoSpin;
+    universe.yaw=s.yaw;universe.tilt=s.tilt;universe.sunGoal=universe.solarAngle=s.sunGoal;
+    universe.showers.restore(s.damage);
+  }
+  saveForge();explorerHUD();
   if(!meteorTried)toast('Drag to rotate. Click Astra to launch a meteor.',6);
 }
 let meteorTried=load('meteorTried',false);
@@ -466,10 +510,16 @@ const stops=World.views?.map(v=>v[1])||[0,.34,.635,.958];
 function stopTour(){
   if(!touring)return;
   touring=false;
+  const prev=load('forge',null);
+  if(prev&&mode==='explore'){
+    water=prev.water;bio=prev.bio;worldStage=prev.worldStage;autoSpin=prev.autoSpin;
+    universe.sunGoal=prev.sunGoal;
+  }
   if(mode==='explore')explorerHUD();
 }
 function startTour(){
   if(!universe)return;
+  saveForge();
   touring=true;tourTime=0;lastTour=-1;collapse=-1;forgeOpen=false;
   tool='rotate';autoSpin=true;worldStage=4;bio=1;water=.49;
   universe.reset('explore');
@@ -481,8 +531,7 @@ function fly(i){
   if(!universe)return;
   if(i===0)forgeOpen=false;
   if(i>=2){
-    if(i===3){worldStage=4;bio=1;water=Math.min(.58,water);universe.azimuth=0}
-    else worldStage=Math.max(worldStage,2);
+    if(i===3)universe.azimuth=0;
     if(W<1040)forgeOpen=false;
     universe.focus(3);
   }
@@ -558,6 +607,7 @@ function explorerHUD(){
         </button>
         ${round('sun','Change light','sun')}
         ${round('spin','Toggle rotation','globe',autoSpin?'selected':'')}
+        <button class="circle" id="lastImpact" data-a="lastImpact" title="Last impact" aria-label="Last impact" hidden>${icon('orbit')}</button>
       </div>
       <div class="stops">${round('far','Zoom out','minus')}${bar}${round('near','Zoom in','plus')}</div>
       <div class="controls-note" id="exploreHint"></div>
@@ -568,6 +618,7 @@ function explorerHUD(){
 function updateForge(){
   if(!showUI||!universe||mode!=='explore')return;
   const u=universe,z=u.zoom,labels=$('labels'),el=$('lensName');
+  $('lastImpact').hidden=!u.showers.lastImpact;
   if(el.textContent!==u.viewName)el.textContent=u.viewName;
   const bodies=u.screenLabels(W,H);
   labels.hidden=!bodies.length;
@@ -593,6 +644,8 @@ function strike(x,y){
   const n=universe.aim(x,y,W,H);
   if(!n)return toast('Aim at the planet surface');
   universe.showers.launch(n,true);Sound.fx('pass');
+  autoSpin=false;
+  $('hud').querySelector('[data-a="spin"]')?.classList.remove('selected');
   if(!meteorTried){meteorTried=true;save('meteorTried',true);$('hud').querySelector('.meteor-guide')?.classList.remove('meteor-guide');$('toast').style.opacity=0;toastTime=0;}
 
 }
@@ -632,7 +685,14 @@ field.addEventListener('pointerdown',e=>{
     if(hiddenUI){hiddenUI=false;menu()}
     else if(universe){
       const hit=universe.aim(e.clientX,e.clientY,W,H);
-      if(hit){universe.showers.launch(hit,true);Sound.fx('pass')}
+      if(hit){
+        const {yaw,tilt}=universe;
+        explore();
+        universe.yaw=yaw;universe.tilt=tilt;autoSpin=false;
+        if(worldStage<1)worldStage=1;
+        universe.showers.launch(hit,true);Sound.fx('pass');
+        explorerHUD();
+      }
       else scatter({x:e.clientX,y:e.clientY},'#99eeff',25,95,.6);
     }
     return;
@@ -1075,8 +1135,8 @@ function drawWorld(dt){
   const scene={
     actor:mode==='run'?{player,wisps,foes,orbs,stage:run.stage,vortex,dash,immune,orange:gene(1),purple:gene(3),scale:D}:null,
     w:W,h:H,dt,mode,elapsed:age,spin:!view||autoSpin,quality:cfg.quality,motion:cfg.motion,
-    seed:menu?13.74:run.seed,age:menu?4:view?worldStage:run.stage,
-    water:menu?.48:view?water:gene(2)?.61:.5,life:view?bio:1,
+    seed:menu?(previewWorld?.seed??unlocked?.seed??13.74):run.seed,age:menu?4:view?worldStage:run.stage,
+    water:menu?(previewWorld?.water??.48):view?water:gene(2)?.61:.5,life:menu?(previewWorld?.bio??1):view?bio:1,
     rings:menu||gene(0)?1.14:.77,orchid:+(!menu&&gene(5)),azure:+(!menu&&gene(7)),
     cursor:pointer,panel:forgeOpen,hidden:hiddenUI,collapse:view?collapse:-1,
     skipShowers:touring||view&&collapse>=0,
@@ -1087,6 +1147,10 @@ function drawWorld(dt){
     camera.stage=scene.age;camera.radius=menu?.39:.32;camera.glow=menu?1:.78;
     camera.x=menu?.72:.5;camera.y=.5;
     fallback();starlight(menu);
+  }
+  if(view&&universe&&!touring){
+    forgeClock+=dt;
+    if(savedRevision!==universe.showers.revision||forgeClock>=15)saveForge();
   }
 }
 function drawTrail(){
