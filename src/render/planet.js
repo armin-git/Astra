@@ -26,13 +26,19 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
     float wall=exp(-16.*abs(d-1.));
     float hole=(1.-smoothstep(.76,1.06,d))*smoothstep(0.,.25,hit.w);
     if(d>2.6)continue;
-    float heat=exp(-hit.w*.074);
+    float heat=exp(-hit.w*.045);
     float wave=exp(-9.*abs(d-2.*(1.-exp(-hit.w*1.2))));
-    float cracks=exp(-abs(detailNoise-.51)*67.)*(1.-smoothstep(.8,1.85,d));
+    float cracks=exp(-abs(detailNoise-.51)*36.)*(1.-smoothstep(.95,2.15,d));
     c*=1.-.48*(1.-smoothstep(.95,1.95,d))*smoothstep(0.,1.,hit.w);
     c+=vec3(1.7,.31,.042)*cracks*heat;
     float veins=smoothstep(.44,.8,detailNoise);
     c=mix(c,vec3(.02,.013,.032)+.065*detailNoise,hole*(.92-.17*veins));
+    if(d<1.45){
+      float crust=fbm4(q*98.+vec3(0.,hit.w*.067,0.));
+      float pool=(1.-smoothstep(.64,1.4,d+.38*(crust-.5)))*smoothstep(.0,.65,hit.w);
+      float melt=smoothstep(.32,.61,crust+.13*heat);
+      c+=pool*heat*mix(vec3(.27,.022,.002),vec3(1.78,.61,.055),melt);
+    }
     c+=vec3(1.37,.33,.056)*(wall*(.16+1.65*heat)+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.+wave*exp(-hit.w*1.91));
     c+=vec3(1.,.7,.31)*exp(-d*2.3-3.*hit.w)*7.;
   }

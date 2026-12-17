@@ -72,16 +72,16 @@ uniform vec2 res;
 varying vec4 tint;
 attribute vec3 extra;
 void main(){
-  float ageSec=max(0.,elapsed-.59*pow(extra.z,4.));
-  float life=.5+extra.x*4.2,t=min(1.,ageSec/life);
-  vec2 xy=(position.xy*.35+drift*.096)*min(ageSec,life)*strength;
-  float h=(.07+.08*position.z)*life*life*t*(1.-t)*strength;
+  float ageSec=max(0.,elapsed-2.2*pow(extra.z,4.));
+  float life=1.6+extra.x*7.8,t=min(1.,ageSec/life);
+  vec2 xy=(position.xy*.16+drift*.044)*min(ageSec,life)*strength;
+  float h=(.014+.017*position.z)*life*life*t*(1.-t)*strength;
   vec3 p=normalize(vec3(xy,1.))*(1.031+h)-vec3(0.,0.,1.);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
-  gl_PointSize=clamp(res.y*strength*(.003+.033*pow(extra.y,5.))*(1.-t*.52)/max(.15,-mv.z),1.,32.);
-  vec3 c=mix(vec3(2.,.39,.087),vec3(1.27,1.13,.69),extra.z);
-  tint=vec4(mix(c,vec3(.78,.12,.016),t),smoothstep(0.,.03,ageSec)*(1.-smoothstep(.62,1.,t)));
+  gl_PointSize=clamp(res.y*strength*(.004+.017*pow(extra.y,2.))*(1.-t*.3)/max(.15,-mv.z),1.,14.);
+  vec3 c=mix(vec3(2.5,.42,.035),vec3(2.3,1.22,.36),extra.z);
+  tint=vec4(mix(c,vec3(.95,.105,.009),t*t),smoothstep(0.,.08,ageSec)*(1.-smoothstep(.79,1.,t)));
 }`;
 const shards=glsl+`
 uniform float elapsed,strength;
@@ -90,17 +90,18 @@ varying vec3 rockColor;
 void main(){
   float id=float(gl_InstanceID);
   vec3 a=fract(sin(vec3(id+1.)*vec3(17.3,51.8,92.1))*3453.);
-  float life=1.7+4.6*a.x;
+  float life=4.2+7.9*a.x;
   float t=sat((elapsed-.45*a.z)/life);
   float angle=id*2.4;
   vec2 xy=(vec2(cos(angle),sin(angle))*(.28+1.04*a.y)+drift*.44)*t;
-  vec3 center=normalize(vec3(xy,1.))*(1.025+strength*life*life*.073*t*(1.-t))-vec3(0.,0.,1.);
-  vec3 v=position*(.56+a)*(.003+.018*pow(a.z,3.))*strength;
+  vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t))-vec3(0.,0.,1.);
+  float grit=nv(position*3.7+a*61.);
+  vec3 v=position*(.47+a)*(.0018+.0058*pow(a.z,3.))*strength*(.56+.86*grit);
   v.xy=rot(angle+elapsed*(2.+a.x*7.))*v.xy;
   v.yz=rot(angle-elapsed*3.)*v.yz;
   vec3 normalW=normalize(mat3(modelMatrix)*v);
   rockColor=vec3(.058,.046,.041)+vec3(.4,.31,.24)*sat(dot(normalW,lightDir));
-  rockColor+=vec3(1.9,.45,.07)*exp(-t*5.)*(a.y+.5*normal.z+.5);
+  rockColor+=vec3(2.2,.48,.032)*exp(-t*2.7)*(a.y+1.3*smoothstep(.44,.65,grit));
   gl_Position=projectionMatrix*modelViewMatrix*vec4(center+v*smoothstep(0.,.02,t)*(1.-smoothstep(.86,1.,t)),1.);
 }`;
 // A low rolling curtain follows the globe. Hotter material rises downrange.
@@ -184,7 +185,7 @@ void main(){
 }`;
 function particleSeed(){
   const r=rng(1207),velocity=[],debris=[],extra=[],spray=[];
-  for(let i=0;i<2400;i++){
+  for(let i=0;i<4300;i++){
     const a=r()*TAU,l=r();
     if(i<410){
       velocity.push(Math.cos(a)*l,Math.sin(a)*l,r());
@@ -212,8 +213,8 @@ function projectile(host,surface,common){
   points(trail,u,groupValues,embers,sparkFrag,9);
   points(hit,u,{position:[data.debris,3],extra:[data.spray,3]},ejecta,sparkFrag,10);
   const chips=new T.InstancedBufferGeometry();
-  chips.attributes=new T.DodecahedronGeometry(1,0).attributes;
-  chips.instanceCount=132;
+  chips.attributes=new T.IcosahedronGeometry(1,1).attributes;
+  chips.instanceCount=240;
   mesh(hit,chips,shader(u,'varying vec3 rockColor; void main(){gl_FragColor=vec4(rockColor,1.);}',{},shards),4).frustumCulled=false;
   const front=mesh(hit,new T.PlaneGeometry(1,1,128,8),
     shader(u,rippleFrag,{...add,side:T.DoubleSide,forceSinglePass:true},rippleVertex),8);
@@ -241,7 +242,7 @@ export class Showers {
     this.turn=0;this.cursor=0;this.delay=1.35;
   }
   launch(q=null,manual=false){
-    const s=this.slots[this.cursor++%this.slots.length],u=s.u;
+    const s=this.slots.find(slot=>!slot.active)??this.slots.reduce((a,b)=>a.time>b.time?a:b),u=s.u;
     const r=this.rnd,sign=r()>.5?1:-1;
     const size=manual?.047:q?.025+r()*.009:.009+r()*.015;
     const ice=!q&&r()>.32;
