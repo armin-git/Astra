@@ -1,0 +1,56 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import * as Flight from '../src/flight.js';
+import {heightAt,lensAt,moveLens} from '../src/render/camera.js';
+import * as T from 'three';
+
+for(const rate of [90,144,240]){
+  test('Resting pulse bends back to cursor at '+rate+' Hz',()=>{
+    const p=Flight.create(400,300,3),aim={x:400,y:300},dir={x:1,y:0,len:100};
+    Flight.burst(p,dir,1,false,1);
+    let extent=0,up=0,down=0,maxStep=0,prev={...p};
+    for(let i=0;i<rate;i++){
+      Flight.advance(p,dir,aim,1/rate,1,false,900,740);
+      up=Math.max(up,p.y-300);
+      down=Math.min(down,p.y-300);
+      extent=Math.max(extent,p.x-400);
+      maxStep=Math.max(maxStep,Math.hypot(prev.x-p.x,prev.y-p.y));
+      prev={...p};
+    }
+    assert.ok(maxStep<440/rate,'no single-frame launch');
+    assert.ok(extent>75&&extent<=77,'short burst');
+    assert.ok(up>20&&down< -20,'curved return');
+    assert.ok(Math.abs(p.x-400)<.01&&Math.abs(p.y-300)<.01);
+  });
+}
+test('Steering settles and no snap after target moves mid-pulse',()=>{
+  const p=Flight.create(353,204,4);
+  const dir={x:1,y:0,len:100};
+  Flight.burst(p,dir,1,true,-1);
+  let max=0;
+  for(let i=0;i<250;i++){
+    const aim=i<40?{x:586,y:338}:{x:234,y:470};
+    const x=p.x,y=p.y;
+    Flight.advance(p,dir,aim,1/120,1,true,800,700);
+    max=Math.max(max,Math.hypot(p.x-x,p.y-y));
+  }
+  assert.ok(max<10);
+  assert.ok(Math.hypot(p.x-234,p.y-470)<.01);
+});
+test('Monotone zoom covers the system and reaches individual houses',()=>{
+  const c=new T.PerspectiveCamera();
+  const lens={zoom:0,speed:0,goal:1};
+  let prev=Infinity;
+  for(let i=0;i<500;i++){
+    moveLens(lens,1/90);
+    lensAt(c,lens.zoom,{w:1920,h:1080,x:.5,y:.5});
+    const h=heightAt(lens.zoom);
+    assert.ok(h<=prev);
+    prev=h;
+    assert.ok(c.position.z>1);
+    assert.ok(c.projectionMatrix.elements.every(Number.isFinite));
+  }
+  assert.equal(lens.zoom,1);
+  assert.ok((c.position.z-1)*200000<110);
+});
+

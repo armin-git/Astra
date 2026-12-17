@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#060716">
+<title>ASTRA · EVOLVE</title>
+<link rel="icon" href="assets/star.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="world.js"></script>
+<script defer src="sound.js"></script>
+<script defer src="game.js"></script>
+</head>
+<body>
+
+<canvas id="space" aria-hidden="true"></canvas>
+<canvas id="field" aria-label="ASTRA · EVOLVE"></canvas>
+<header id="tools"></header>
+<main id="menu">
+<h1 lang="en" aria-label="Astra Evolve">
+<svg viewBox="0 0 605 94" role="img" aria-label="ASTRA">
+<defs><linearGradient id="silver" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#f8fbff"/><stop offset="1" stop-color="#cfddff"/></linearGradient></defs>
+<path id="A" fill="url(#silver)" d="M0 92 52 3Q55-1 58 3L110 92H93L55 26 17 92Z"/>
+<use href="#A" x="495"/>
+<path fill="url(#silver)" d="M225 4H159C121 4 121 55 159 55H198C217 55 217 79 198 79H132V92H199C237 92 237 41 199 41H160C141 41 141 17 160 17H225Z M254 4H351V18H310V92H295V18H254Z M380 4H442C480 4 484 54 449 60L480 92H459L419 49H441C462 49 462 18 441 18H395V92H380Z"/>
+</svg>
+<span class="subtitle"><i></i><span>EVOLVE</span><i></i></span>
+</h1>
+<nav id="actions"></nav>
+</main>
+<footer id="foot"></footer>
+<div id="hud" hidden></div>
+<div id="notice"></div>
+<section id="layer" hidden></section>
+<div id="toast" role="status"></div>
+<div id="fps" hidden></div>
+<noscript>Enable JavaScript to play ASTRA · EVOLVE</noscript>
+</body>
+</html>

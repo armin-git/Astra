@@ -1,0 +1,8 @@
+node_modules/
+*.zip
+CONTINUE.md
+assets/origin.png
+assets/prompt.txt
+test.cjs
+.env*
+*.log

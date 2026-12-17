@@ -1,0 +1,266 @@
+import * as T from 'three';
+import {glsl,shader,mesh,basicVertex,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,sparkFrag} from './common.js';
+
+const weather=`
+// Latitude-dependent advection makes the two cloud decks shear past each other.
+float clouds(vec3 p){
+  float t=tm*.008;
+  p.xz=rot(t+.17*sin(8.*p.y+t*2.1))*p.xz;
+  vec2 cyclone=p.xy-vec2(-.24,.23);
+  p.xy+=rot(-exp(-22.*dot(cyclone,cyclone))*3.)*cyclone-cyclone;
+  vec3 pp=p*7.9+seed+vec3(.0,t,.0);
+  pp+=.68*warp(pp*.58)+.16*warp(pp*3.1);
+  float h=fbm(pp);
+  float cirrus=fbm4(pp*3.+3.*h);
+  return sat(smoothstep(.51,.745,h+.22*(cirrus-.42))+.24*smoothstep(.43,.72,cirrus)*smoothstep(.35,.56,h));
+}
+`;
+const impactsGL=`
+uniform vec4 scars[10];
+uniform float widths[10];
+vec3 applyScars(vec3 c,vec3 q,float detailNoise){
+  for(int i=0;i<10;i++){
+    vec4 hit=scars[i];
+    if(hit.w<0.)break;
+    float d=distance(q,hit.xyz)/widths[i]+.42*(detailNoise-.5);
+    float wall=exp(-16.*abs(d-1.));
+    float hole=(1.-smoothstep(.76,1.06,d))*smoothstep(0.,.25,hit.w);
+    float heat=exp(-hit.w*.34);
+    float wave=exp(-27.*abs(d-4.*(1.-exp(-hit.w*2.))));
+    float veins=smoothstep(.44,.8,detailNoise);
+    c=mix(c,vec3(.02,.013,.032)+.065*detailNoise,hole*(.92-.17*veins));
+    c+=vec3(1.37,.33,.056)*(wall*(.16+1.65*heat)+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.+wave*exp(-hit.w*1.91));
+    c+=vec3(1.,.7,.31)*exp(-d*2.3-3.*hit.w)*7.;
+  }
+  return c;
+}
+`;
+const landFrag=glsl+vary+weather+impactsGL+`
+uniform mat3 objectLight;
+uniform vec3 ringNormal;
+uniform float hero;
+void main(){
+  vec3 n=normalize(vN),q=normalize(vP),view=normalize(cameraPosition-vWorld);
+  float nv0=max(0.,dot(view,n)),ndl=dot(n,lightDir);
+  float molten=1.-smoothstep(1.,2.,age),plants=smoothstep(2.,3.,age),urban=smoothstep(3.,4.,age);
+  vec3 localSun=objectLight*lightDir;
+  vec3 v=q*3.65+vec3(seed);
+  float twist1=fbm(v*1.48);
+  vec3 terrain=v+twist1*.85+.074*warp(v*4.);
+  float base=fbm(terrain);
+  float veins=fbm(terrain*10.);
+  float mountains=ridge(terrain*6.4+veins*.65);
+  float h=base+.057*(mountains-.48)+.024*(veins-.47);
+  h+=(.495-water)*.56*(1.-molten);
+  float shore=smoothstep(.49,.558,h);
+  float land=smoothstep(.539,.546,h);
+  float snow=smoothstep(.905,.99,abs(q.y)+.41*(veins-.46)+.39*(base-.50));
+  float high=smoothstep(.61,.76,h+.083*mountains);
+  float wavelets=fbm4(terrain*166.+vec3(0.,0.,tm*.17));
+  float fresnel=pow(1.-nv0,3.);
+  vec3 sea=mix(vec3(.008,.083,.226),vec3(.029,.42,.77),smoothstep(.19,.546,h));
+  sea+=vec3(.009,.48,.34)*shore*shore;
+  vec3 forest=mix(vec3(.015,.164,.113),vec3(.46,.68,.21),veins*veins);
+  forest=mix(forest,vec3(.65,.15,.045)+vec3(.35,.42,.1)*veins,orchid);
+  vec3 dry=mix(vec3(.51,.27,.165),vec3(.83,.66,.46),veins);
+  vec3 rock=mix(dry,forest,plants*smoothstep(.32,.52,twist1+.1*shore));
+  rock=mix(rock,vec3(.66,.56,.44),.36*high);
+  rock=mix(rock,vec3(.88,.87,.86),smoothstep(.55,.86,mountains)*high);
+  rock+=vec3(.16,.15,.11)*pow(shore,6.)*(1.-smoothstep(.534,.557,h));
+  vec3 ground=mix(sea,rock,land);
+  ground=mix(ground,vec3(.8,.94,1.),snow);
+  ground=mix(ground,vec3(.21,.14,.145)*(.23+.54*veins+.4*mountains),molten);
+  // Screen-space terrain derivatives perturb the diffuse and specular normals.
+  float rocky=mix(land,1.,molten);
+  float height=.0029*(rocky*(mountains+.54*veins)+.095*wavelets);
+  vec3 grad=vec3(dFdx(height),dFdy(height),0.);
+  vec3 bumps=normalize(n-grad*min(1500.,.55/max(length(fwidth(vWorld)),.00001)));
+  float micro=mix(dot(bumps,lightDir),ndl,.24+.55*fresnel);
+  float sunlit=smoothstep(-.11,.27,ndl);
+  float glitter=pow(max(0.,dot(normalize(view+lightDir),normalize(mix(n,bumps,.65)))),96.);
+  vec3 light=vec3(1.09,1.046,.988)*pow(max(0.,micro),.61)*sunlit;
+  // Ring cast shadow.
+  float den=dot(lightDir,ringNormal);
+  float t=-dot(n,ringNormal)/(abs(den)<.0001?.0001:den);
+  float rad=length(n+lightDir*t);
+  float shadow=step(.0,t)*smoothstep(1.25,1.5,rad)*(1.-smoothstep(1.77,2.21,rad));
+  light*=1.-.43*shadow*smoothstep(.0,.16,abs(den));
+  float cover=clouds(normalize(q+.027*localSun));
+  light*=1.-cover*.65*(1.-molten);
+  vec3 albedo=ground*(.67+.62*veins)+vec3(1.,.84,.59)*glitter*(1.-land)*(1.-molten);
+  float f=abs(base-.503)+.108*abs(veins-.47);
+  float lava=exp(-f*58.)+.225*exp(-abs(veins-.483)*69.);
+  vec3 emission=molten*(vec3(1.64,.275,.026)*lava+vec3(1.3,.86,.4)*pow(lava,3.)+.12*vec3(.69,.054,.0)*mountains);
+  float density=smoothstep(.46,.715,veins+.25*shore-.20)*land*(1.-snow);
+  float pin=smoothstep(.61,.84,nv(terrain*117.));
+  float tracks=pow(1.-abs(.51-nv(terrain*26.)),51.);
+  float city=(pin*1.29+.35*tracks+.054)*density*life;
+  emission+=mix(vec3(1.,.57,.17),vec3(.12,.73,1.),azure)*city*urban*(1.-sunlit)*2.22;
+  vec3 color=albedo*(vec3(.032,.061,.156)+light)+emission+vec3(.011,.012,.048);
+  float rim=pow(1.-nv0,2.55);
+  vec3 air=mix(vec3(.13,.48,1.),vec3(1.,.26,.044),molten);
+  float day=smoothstep(-.22,.31,ndl);
+  color+=air*(.24+day*1.29)*rim+day*pow(rim,3.)*.74;
+  color+=vec3(.36,.12,.52)*(1.-day)*rim;
+  color+=vec3(.04,.15,.36)*exp(-abs(ndl)*7.)*smoothstep(0.,.35,nv0)*(1.-molten);
+  float aurora=abs(q.y)-.806+.051*sin(q.x*12.+q.z*3.+tm*.35)+.043*veins;
+  color+=vec3(.01,.69,.44)*exp(-abs(aurora)*35.)*(.16+veins)*(1.-day)*plants;
+  color=applyScars(color,q,veins);
+  // Magnetic filaments stretch with the circulating plasma.
+  if(age<1.){
+    vec3 field=q*4.5+seed;
+    field.xz=rot(.32*sin(q.y*3.+tm*.23))*field.xz;
+    field+=1.04*warp(q*2.+tm*.126)+.31*warp(q*6.4-tm*.12);
+    float filament=fbm(field+tm*.068),wisp=fbm4(field*4.+filament*3.-tm*.19);
+    float heat=pow(smoothstep(.26,.87,filament),2.15);
+    float line=exp(-abs(filament-.55)*94.)+exp(-abs(wisp-.64)*96.)*.28;
+    vec3 star=mix(vec3(.009,.021,.104),vec3(.29,.083,.65),heat*1.33);
+    star+=vec3(.048,.36,.65)*pow(wisp,3.)*2.1;
+    star+=mix(vec3(.06,.65,1.25),vec3(1.38,.49,.085),smoothstep(.53,.8,wisp))*
+          ((.14+.73*heat)*line+pow(wisp,9.)*3.);
+    star+=vec3(.29,.69,1.24)*rim+.32*pow(rim,4.);
+    star*=.82+.17*ndl;
+    color=mix(star,color,smoothstep(0.,1.,age));
+  }
+  gl_FragColor=vec4(color,1.);
+}`;
+const cloudFrag=glsl+vary+weather+`
+uniform mat3 objectLight;
+uniform float cloudFade;
+void main(){
+  vec3 n=normalize(vN),q=normalize(vP),view=normalize(cameraPosition-vWorld);
+  vec3 sun=objectLight*lightDir;
+  float c=clouds(q);
+  float day=smoothstep(-.16,.32,dot(n,lightDir));
+  float facing=sat(dot(view,n));
+  float fine=fbm4(q*107.+tm*.035);
+  float soft=fbm4(q*35.+sun*.14+tm*.02);
+  float lit=sat(.6+dot(n,lightDir)*.41+.52*(fine-.5)+.5*(soft-.5));
+  vec3 color=mix(vec3(.055,.065,.165),vec3(1.07,1.08,1.14)*lit,day);
+  color+=vec3(.126,.32,.55)*sq(1.-facing)*(.23+day);
+  color+=vec3(.9,.36,.15)*exp(-abs(dot(n,lightDir)-.07)*14.)*c;
+  // Sparse lightning flashes travel with the storm fronts.
+  float strike=pow(sat(sin(tm*3.17+floor(q.y*6.)*3.3)),46.)*pow(sat(sin(tm*24.)),3.);
+  float flash=strike*(1.-day)*pow(smoothstep(.57,.78,soft),2.);
+  color+=vec3(.64,.84,1.35)*flash;
+  c*=smoothstep(.93,1.85,age)*cloudFade*smoothstep(.0,.21,facing);
+  gl_FragColor=vec4(color,c*.93);
+}`;
+const airFrag=glsl+vary+`
+uniform vec3 centerWorld;
+uniform float atmosphere,sphereSize;
+void main(){
+  vec3 n=normalize(vN);
+  vec3 v=normalize(cameraPosition-vWorld);
+  float d=length(cross(v,centerWorld-cameraPosition));
+  float h=max(d/max(sphereSize,.0001)-.999,0.);
+  float day=smoothstep(-.52,.64,dot(n,lightDir));
+  vec3 color=mix(vec3(.44,.156,1.),vec3(.095,.53,1.48),day);
+  color=mix(color,vec3(1.,.245,.054),1.-smoothstep(.98,2.,age));
+  color=mix(color,vec3(.39,.56,1.),1.-smoothstep(0.,.84,age));
+  float density=1.35*exp(-h*122.)+.4*exp(-h*28.)+.16*exp(-h*9.);
+  density*=.26+.79*day;
+  color+=vec3(.67,.84,.95)*exp(-h*132.)*day;
+  gl_FragColor=vec4(color,atmosphere*density*(1.-smoothstep(.14,.26,h)));
+}`;
+
+
+const ringFrag=glsl+vary+`
+uniform float opacity;
+uniform vec3 ringTint;
+uniform vec3 centerWorld;
+uniform float bodyRadius;
+void main(){
+  vec3 rel=(vWorld-centerWorld)/bodyRadius;
+  float r=length(vP.xy);
+  float a=atan(vP.y,vP.x)-tm*.021/(r*r);
+  float d=nv(vec3(r*251.,41.,3.));
+  float f=nv(vec3(r*54.,21.,9.));
+  float chem=nv(vec3(r*10.,2.,6.));
+  float gaps=1.-.92*smoothstep(1.723,1.73,r)*(1.-smoothstep(1.769,1.781,r));
+  gaps*=1.-.73*smoothstep(1.88,1.89,r)*(1.-smoothstep(1.91,1.92,r));
+  float ring=smoothstep(1.147,1.5,r)*(1.-smoothstep(1.81,2.27,r));
+  float hair=.25*pow(max(.0,cos(r*864.)),18.)*(1.-smoothstep(.004,.026,fwidth(r)));
+  float density=(.15+.48*f+.49*d*d+hair)*ring*gaps;
+  density+=.27*exp(-145.*abs(r-1.26))+.21*exp(-283.*abs(r-2.27));
+  float transmission=smoothstep(.84,1.1,length(cross(rel,lightDir)))+step(.0,dot(rel,lightDir));
+  float speckle=nv(vec3(sin(a)*66.,cos(a)*66.,r*83.));
+  vec3 col=mix(vec3(.351,.31,.646),vec3(1.28,.738,.489),.47*chem+.6*f);
+  col+=vec3(.42,.48,.66)*speckle*d+.17*f;
+  col*=mix(.32,1.,sat(transmission));
+  col+=.41*pow(sat(dot(normalize(rel),lightDir)),3.);
+  gl_FragColor=vec4(col*ringTint,density*opacity);
+}`;
+export function ring(parent,common,radius,tint,tilt=.34,opacity=1,dust=false){
+  const axis=group(parent);
+  axis.rotation.order='ZXY';axis.rotation.z=tilt;axis.rotation.x=1.84;
+  axis.scale.setScalar(radius);
+  const local={...common,...uniforms({
+    opacity,centerWorld:new T.Vector3(),ringTint:new T.Vector3(...tint),bodyRadius:radius
+  })};
+  mesh(axis,new T.RingGeometry(1.13,2.35,240),shader(local,ringFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),4);
+  if(dust){
+    const rnd=rng(567),pos=[],extra=[];
+    for(let i=0;i<15500;i++){
+      const a=rnd()*TAU,r=1.25+.98*rnd();
+      pos.push(r*Math.cos(a),r*Math.sin(a),(rnd()-.5)*(.008+.053*rnd()**4));
+      extra.push(rnd(),rnd());
+    }
+    points(axis,local,{position:[pos,3],extra:[extra,2]},glsl+`
+    attribute vec2 extra;
+    uniform float opacity; uniform vec2 res;
+    varying vec4 tint;
+    void main(){
+      float r=length(position.xy);
+      vec3 p=position;
+      p.xy=rot(tm*.071/(r*r))*p.xy;
+      vec4 mv=modelViewMatrix*vec4(p,1.);
+      gl_Position=projectionMatrix*mv;
+      gl_PointSize=clamp((.7+5.*pow(extra.x,5.))*res.y*.003/max(.1,-mv.z),.75,13.);
+      tint=vec4(mix(vec3(.53,.65,.99),vec3(1.3,.84,.48),extra.y),.74*opacity*extra.x);
+    }`,sparkFrag,5);
+  }
+  return {
+    axis,uniforms:local,
+    tick(op){
+      parent.getWorldPosition(local.centerWorld.value);
+      local.opacity.value=opacity*op;
+      axis.visible=op>.01;
+    }
+  };
+}
+export function planet(scene,common){
+  const root=group(scene),surface=group(root);
+  const bodyGeo=new T.SphereGeometry(1,192,128);
+  const ringed=ring(root,common,1,[1.09,.95,1.08],.37,1,true);
+  const local={...common,...uniforms({
+    centerWorld:new T.Vector3(),objectLight:new T.Matrix3(),
+    ringNormal:new T.Vector3(),cloudFade:1,atmosphere:1,sphereSize:1,hero:0,
+    scars:Array.from({length:10},()=>new T.Vector4(0,0,0,-1)),widths:new Float32Array(10)
+  })};
+  const body=mesh(surface,bodyGeo,shader(local,landFrag));
+  const clouds=mesh(surface,bodyGeo,shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
+  clouds.scale.setScalar(1.028);
+  const air=mesh(root,new T.SphereGeometry(1.26,128,80),shader(local,airFrag,{...add,side:T.BackSide}),3);
+  return {root,body,surface,clouds,air,ringed,
+    tick(v){
+      surface.updateWorldMatrix(true,false);
+      root.getWorldPosition(local.centerWorld.value);
+      local.objectLight.value.setFromMatrix4(surface.matrixWorld).invert();
+      local.ringNormal.value.set(0,0,1).applyQuaternion(ringed.axis.quaternion);
+      local.hero.value=v.hero;
+      local.sphereSize.value=root.scale.x;
+      local.atmosphere.value=1.-ease(.46,.55,v.zoom);
+      air.visible=local.atmosphere.value>.01;
+      local.cloudFade.value=1.-ease(.59,.68,v.zoom);
+      clouds.visible=local.cloudFade.value>.001&&v.age>.9;
+      ringed.tick((1.-ease(.47,.59,v.zoom))*v.rings*ease(0.,.84,v.age));
+      v.scars.slice(0,10).forEach((s,i)=>{
+        local.scars.value[i].set(s.n.x,s.n.y,s.n.z,s.t);
+        local.widths.value[i]=s.radius;
+      });
+      for(let i=v.scars.length;i<10;i++)local.scars.value[i].w=-1;
+    }
+  };
+}
+
