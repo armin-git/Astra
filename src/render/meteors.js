@@ -72,54 +72,86 @@ uniform vec2 res;
 varying vec4 tint;
 attribute vec3 extra;
 void main(){
-  float life=.45+extra.x*2.35,t=min(1.,elapsed/life);
-  vec2 xy=(position.xy*.26+drift*.13)*elapsed*strength;
-  float h=.15*elapsed*(life-elapsed)*strength;
+  float ageSec=max(0.,elapsed-.59*pow(extra.z,4.));
+  float life=.5+extra.x*4.2,t=min(1.,ageSec/life);
+  vec2 xy=(position.xy*.35+drift*.096)*min(ageSec,life)*strength;
+  float h=(.07+.08*position.z)*life*life*t*(1.-t)*strength;
   vec3 p=normalize(vec3(xy,1.))*(1.031+h)-vec3(0.,0.,1.);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
-  gl_PointSize=clamp(res.y*strength*(.004+.016*extra.y)*(1.-t*.52)/max(.15,-mv.z),1.,28.);
+  gl_PointSize=clamp(res.y*strength*(.003+.033*pow(extra.y,5.))*(1.-t*.52)/max(.15,-mv.z),1.,32.);
   vec3 c=mix(vec3(2.,.39,.087),vec3(1.27,1.13,.69),extra.z);
-  tint=vec4(mix(c,vec3(.78,.12,.016),t),1.-smoothstep(.62,1.,t));
+  tint=vec4(mix(c,vec3(.78,.12,.016),t),smoothstep(0.,.03,ageSec)*(1.-smoothstep(.62,1.,t)));
+}`;
+const shards=glsl+`
+uniform float elapsed,strength;
+uniform vec2 drift;
+varying vec3 rockColor;
+void main(){
+  float id=float(gl_InstanceID);
+  vec3 a=fract(sin(vec3(id+1.)*vec3(17.3,51.8,92.1))*3453.);
+  float life=1.7+4.6*a.x;
+  float t=sat((elapsed-.45*a.z)/life);
+  float angle=id*2.4;
+  vec2 xy=(vec2(cos(angle),sin(angle))*(.28+1.04*a.y)+drift*.44)*t;
+  vec3 center=normalize(vec3(xy,1.))*(1.025+strength*life*life*.073*t*(1.-t))-vec3(0.,0.,1.);
+  vec3 v=position*(.56+a)*(.003+.018*pow(a.z,3.))*strength;
+  v.xy=rot(angle+elapsed*(2.+a.x*7.))*v.xy;
+  v.yz=rot(angle-elapsed*3.)*v.yz;
+  vec3 normalW=normalize(mat3(modelMatrix)*v);
+  rockColor=vec3(.058,.046,.041)+vec3(.4,.31,.24)*sat(dot(normalW,lightDir));
+  rockColor+=vec3(1.9,.45,.07)*exp(-t*5.)*(a.y+.5*normal.z+.5);
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(center+v*smoothstep(0.,.02,t)*(1.-smoothstep(.86,1.,t)),1.);
 }`;
 // A low rolling curtain follows the globe. Hotter material rises downrange.
 const plumeVertex=`
-uniform float elapsed,strength;
-uniform vec2 drift;
-varying vec2 tex;
-varying vec3 state;
+uniform float strength;
+varying vec3 entry,eye,sun;
+uniform vec3 lightDir;
 void main(){
-  float id=float(gl_InstanceID);
-  float seed=fract(sin(id*78.23+1.)*4357.1);
-  float dust=step(17.5,id);
-  float t=max(0.,elapsed-.04-seed*mix(.65,.13,dust));
-  float growth=1.-exp(-t*1.6);
-  float a=id*2.39996;
-  vec2 radial=vec2(cos(a),sin(a));
-  vec2 xy=radial*mix(.085*growth,(.22+.09*seed)*(1.-exp(-t*1.2)),dust);
-  xy+=drift*growth*mix(.17,.055,dust);
-  float h=mix((.09+.23*seed)*growth+.018*t,.024*growth,dust);
-  vec3 p=normalize(vec3(xy*strength,1.))*(1.033+h*strength)-vec3(0.,0.,1.);
-  vec4 mv=modelViewMatrix*vec4(p,1.);
-  float radius=(.055+.066*seed)*(.4+growth+.12*t)*strength;
-  mv.xy+=position.xy*2.*radius*smoothstep(0.,.16,t);
-  gl_Position=projectionMatrix*mv;
-  tex=uv*2.-1.;
-  state=vec3(t,seed,dust);
+  entry=position*strength+vec3(0.,0.,.12*strength);
+  mat4 inv=inverse(modelMatrix);
+  eye=(inv*vec4(cameraPosition,1.)).xyz;
+  sun=normalize(mat3(inv)*lightDir);
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(entry,1.);
 }`;
 const plumeFrag=glsl+`
-varying vec2 tex;
-varying vec3 state;
+uniform float elapsed,strength;
+uniform vec2 drift;
+varying vec3 entry,eye,sun;
 void main(){
-  float r=dot(tex,tex);
-  if(r>1.)discard;
-  float t=state.x;
-  float n=fbm4(vec3(tex*2.4+state.y*41.,state.y*13.+t*.65));
-  float density=smoothstep(.04,.68,1.-r+1.28*(n-.56))*(1.-r);
-  float heat=exp(-t*2.3)*(1.-.85*state.z);
-  vec3 ash=mix(vec3(.065,.048,.055),vec3(.61,.49,.39),n*n+.14*tex.y+.12);
-  vec3 ember=mix(vec3(.7,.064,.008),vec3(2.8,1.56,.53),smoothstep(.24,.73,n));
-  gl_FragColor=vec4(ash+ember*heat,density*.74*(1.-smoothstep(1.1,4.3,t)));
+  float t=elapsed;
+  vec3 ray=normalize(entry-eye);
+  vec3 start=entry/strength;
+  float span=-2.*dot(start-vec3(0.,0.,.12),ray);
+  float grow=1.-exp(-t*1.3);
+  float rise=.34*(1.-exp(-t*.56));
+  float fade=smoothstep(.02,.35,t)*(1.-smoothstep(2.,12.,t));
+  float stepLen=span/32.;
+  vec3 p=start+ray*stepLen*hash(floor(gl_FragCoord.xy));
+  vec4 acc=vec4(0.);
+  for(int i=0;i<32;i++,p+=ray*stepLen){
+    float h=(length(p*strength+vec3(0.,0.,1.))-1.018)/strength;
+    if(h<0.||acc.a>.97)break;
+    vec2 xy=p.xy-drift*(h*.46+.009*t);
+    float r=length(xy);
+    float crown=length(vec2(r-.075*grow,(h-rise)*1.32))-.105*grow;
+    float stem=max(r-.053*grow-.08*h,h-rise);
+    float base=length(vec2(r-.24*grow,h*2.6))-.076*grow;
+    float d=min(min(crown,stem),base+.013*t);
+    if(d>.078)continue;
+    vec3 q=vec3(xy,h-.048*t)*22.;
+    q+=1.45*warp(q*.49+t*.12);
+    float n=fbm4(q);
+    float density=smoothstep(-.018,.065,(n-.49)*.29-d)*fade;
+    float opacity=1.-exp(-density*stepLen*14.);
+    float lit=sat(.46+.38*sun.z+2.6*(n-fbm4(q+sun*.77)));
+    vec3 col=mix(vec3(.065,.059,.068),vec3(.62,.58,.53),lit);
+    col+=vec3(2.4,.61,.09)*exp(-t*.62-h*8.-r*6.)*(.6+n);
+    acc.rgb+=(1.-acc.a)*opacity*col;
+    acc.a+=(1.-acc.a)*opacity;
+  }
+  gl_FragColor=vec4(acc.rgb/max(.001,acc.a),acc.a);
 }`;
 const rippleVertex=`
 uniform float elapsed,strength;
@@ -127,7 +159,7 @@ varying vec2 st;
 void main(){
   st=uv;
   float a=uv.x*6.283185;
-  float r=(1.-exp(-elapsed*2.3))*.52*strength*(.73+.45*uv.y);
+  float r=(1.-exp(-elapsed*.49))*.84*strength*(.73+.45*uv.y);
   vec3 p=vec3(sin(r)*cos(a),sin(r)*sin(a),cos(r))*1.032-vec3(0.,0.,1.);
   gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
 }`;
@@ -138,7 +170,7 @@ void main(){
   float d=st.y-.59+.022*sin(st.x*69.115)+.013*sin(st.x*157.08);
   float l=exp(-abs(d)*28.)+.46*exp(-abs(d+.16)*48.)+.19*exp(-abs(d)*5.);
   vec3 c=mix(vec3(1.48,.59,.14),vec3(.41,.88,1.2),smoothstep(.15,1.,elapsed));
-  gl_FragColor=vec4(c,1.15*l*exp(-elapsed*1.82));
+  gl_FragColor=vec4(c,1.26*l*exp(-elapsed*.29)*(1.-smoothstep(4.,7.,elapsed)));
 }`;
 const rockVertex=glsl+`
 varying vec3 vP,vWorld,vN;
@@ -151,25 +183,25 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*world;
 }`;
 function particleSeed(){
-  const r=rng(1207),velocity=[],debris=[],extra=[];
-  for(let i=0;i<410;i++){
+  const r=rng(1207),velocity=[],debris=[],extra=[],spray=[];
+  for(let i=0;i<2400;i++){
     const a=r()*TAU,l=r();
-    velocity.push(Math.cos(a)*l,Math.sin(a)*l,r());
-    debris.push(Math.cos(a)*l,Math.sin(a)*l,.26+r()*.7);
-    extra.push(r(),r(),r());
+    if(i<410){
+      velocity.push(Math.cos(a)*l,Math.sin(a)*l,r());
+      extra.push(r(),r(),r());
+    }
+    const jet=i%3?a:Math.round(a*9/TAU)*TAU/9+.12*(r()-.5);
+    debris.push(Math.cos(jet)*l,Math.sin(jet)*l,.26+r()*.7);
+    spray.push(r(),r(),r());
   }
-  return {velocity,debris,extra};
+  return {velocity,debris,extra,spray};
 }
 const data=particleSeed();
 function projectile(host,surface,common){
   const u={...common,...uniforms({ice:0,size:.025,span:.91,alpha:1,axis:new T.Vector3(),elapsed:0,strength:1})};
   const trail=group(host),hit=group(surface);
   u.drift={value:new T.Vector2()};
-  const quad=new T.PlaneGeometry(1,1);
-  const plume=new T.InstancedBufferGeometry();
-  plume.index=quad.index;
-  plume.attributes=quad.attributes;
-  plume.instanceCount=56;
+  const plume=new T.SphereGeometry(.53,32,20);
   mesh(hit,plume,shader(u,plumeFrag,{transparent:true,depthWrite:false},plumeVertex),9).frustumCulled=false;
   const stone=mesh(trail,new T.IcosahedronGeometry(1,4),shader(u,ablatingStone,{},rockVertex),7);
   const streak=mesh(trail,new T.PlaneGeometry(1,1,1,32),
@@ -178,7 +210,11 @@ function projectile(host,surface,common){
   const halo=glow(trail,[1.68,.41,.09],.27,9,1);
   const groupValues={position:[data.velocity,3],extra:[data.extra,3]};
   points(trail,u,groupValues,embers,sparkFrag,9);
-  points(hit,u,{position:[data.debris,3],extra:[data.extra,3]},ejecta,sparkFrag,10);
+  points(hit,u,{position:[data.debris,3],extra:[data.spray,3]},ejecta,sparkFrag,10);
+  const chips=new T.InstancedBufferGeometry();
+  chips.attributes=new T.DodecahedronGeometry(1,0).attributes;
+  chips.instanceCount=132;
+  mesh(hit,chips,shader(u,'varying vec3 rockColor; void main(){gl_FragColor=vec4(rockColor,1.);}',{},shards),4).frustumCulled=false;
   const front=mesh(hit,new T.PlaneGeometry(1,1,128,8),
     shader(u,rippleFrag,{...add,side:T.DoubleSide,forceSinglePass:true},rippleVertex),8);
   front.frustumCulled=false;
@@ -207,7 +243,7 @@ export class Showers {
   launch(q=null,manual=false){
     const s=this.slots[this.cursor++%this.slots.length],u=s.u;
     const r=this.rnd,sign=r()>.5?1:-1;
-    const size=manual?.037:q?.025+r()*.009:.009+r()*.015;
+    const size=manual?.047:q?.025+r()*.009:.009+r()*.015;
     const ice=!q&&r()>.32;
     s.active=true;s.landed=false;s.manual=manual;s.impact=!!q;
     s.trail.visible=true;s.hit.visible=false;
@@ -269,8 +305,12 @@ export class Showers {
       if(f>=1&&s.impact){
         if(!s.landed){
           s.landed=true;
-          this.scars.unshift({n:s.q.clone(),radius:u.size.value*2.82,t:0});
-          this.scars.length=Math.min(this.scars.length,10);
+          // Reserve the impact history for player strikes during ambient showers.
+          this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:0,manual:s.manual});
+          if(this.scars.length>10){
+            const ambient=this.scars.findLastIndex(hit=>!hit.manual);
+            this.scars.splice(ambient<0?10:ambient,1);
+          }
           s.hit.position.copy(s.q);
           s.hit.quaternion.setFromUnitVectors(Z,s.q);
           const incoming=u.axis.value.clone().negate()
@@ -284,10 +324,10 @@ export class Showers {
         s.blast.scale.setScalar(size*(.31+.64*ease(0,.24,after)));
         s.fire.scale.setScalar(size*(.14+.52*ease(0,1.8,after)));
         s.blast.material.uniforms.opacity.value=3.8*Math.exp(-after*19)+1.3*Math.exp(-after*4.6);
-        s.fire.material.uniforms.opacity.value=1.2*Math.exp(-after*1.79);
+        s.fire.material.uniforms.opacity.value=1.55*Math.exp(-after*.72);
         s.hit.visible=visible;
       }
-      if(f>=1&&(!s.impact||after>5))s.active=s.hit.visible=s.trail.visible=false;
+      if(f>=1&&(!s.impact||after>12.7))s.active=s.hit.visible=s.trail.visible=false;
     }
   }
 }

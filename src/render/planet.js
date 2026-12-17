@@ -25,8 +25,12 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
     float d=distance(q,hit.xyz)/widths[i]+.42*(detailNoise-.5);
     float wall=exp(-16.*abs(d-1.));
     float hole=(1.-smoothstep(.76,1.06,d))*smoothstep(0.,.25,hit.w);
-    float heat=exp(-hit.w*.34);
-    float wave=exp(-27.*abs(d-4.*(1.-exp(-hit.w*2.))));
+    if(d>2.6)continue;
+    float heat=exp(-hit.w*.074);
+    float wave=exp(-9.*abs(d-2.*(1.-exp(-hit.w*1.2))));
+    float cracks=exp(-abs(detailNoise-.51)*67.)*(1.-smoothstep(.8,1.85,d));
+    c*=1.-.48*(1.-smoothstep(.95,1.95,d))*smoothstep(0.,1.,hit.w);
+    c+=vec3(1.7,.31,.042)*cracks*heat;
     float veins=smoothstep(.44,.8,detailNoise);
     c=mix(c,vec3(.02,.013,.032)+.065*detailNoise,hole*(.92-.17*veins));
     c+=vec3(1.37,.33,.056)*(wall*(.16+1.65*heat)+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.+wave*exp(-hit.w*1.91));
