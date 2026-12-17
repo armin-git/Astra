@@ -16,10 +16,14 @@ void main(){
   if(kind==2.||kind==4.){
     vec2 storm=p.xy-vec2(.24,-.31);
     float curl=exp(-32.*dot(storm,storm));
-    storm=rot(curl*5.)*storm;
+    storm=rot(curl*(5.+1.2*sin(tm*.36)))*storm;
     lat=mix(lat,storm.y-.31,curl)+.054*(noise-.5)+.043*(delta-.5);
     float bands=.31*noise+.45*nv(vec3(lat*26.,1.,1.))+.19*nv(vec3(lat*129.,3.,3.))+.05*high;
     elevation=bands+.079*sin(18.*lat+.4*high);
+    vec3 wind=p;
+    wind.xz=rot(.07*tm*sin(31.*lat)+.21*delta)*wind.xz;
+    elevation+=.23*(fbm4(wind*vec3(12.,104.,12.))-.5);
+    elevation+=curl*.15*sin(125.*length(storm)+noise*9.-tm);
   }
   float diffuse=dot(n,sun),lit=smoothstep(-.15,.48,diffuse);
   float fres=pow(1.-max(0.,dot(view,n)),3.);
@@ -27,8 +31,21 @@ void main(){
   col*=.75+.56*high;
   col*=.087+max(0.,diffuse)*.92;
   col+=vec3(.011,.019,.053)+fres*(paletteB+.11)*(.29+.61*lit);
-  if(kind==1.)col+=vec3(1.4,.24,.041)*exp(-84.*abs(elevation-.47));
-  if(kind==5.)col+=vec3(.013,.18,.25)*pow(1.-abs(delta-.54),9.);
+  if(kind==1.){
+    float magma=exp(-66.*abs(elevation-.47));
+    float vents=exp(-110.*abs(delta-.51))*smoothstep(.44,.65,noise);
+    col+=vec3(1.5,.26,.022)*(magma+vents)*(.86+.28*sin(tm*1.8+high*9.));
+  }
+  if(kind==5.){
+    float ice=smoothstep(.48,.77,abs(lat)+delta*.26);
+    col=mix(col,vec3(.67,.9,1.)*(.19+lit*.82)*(.6+high*.68),ice);
+    col+=vec3(.06,.46,.59)*exp(-75.*abs(delta+.08*high-.56));
+    col+=vec3(.04,.78,.53)*exp(-46.*abs(abs(lat)-.69-.1*noise))*(1.-lit)*(.6+.4*sin(tm+23.*delta));
+  }
+  if(kind==6.){
+    float pit=length(fract(p*7.)-.5);
+    col*=1.-.52*(1.-smoothstep(.17,.29,pit))+.27*exp(-52.*abs(pit-.29));
+  }
   gl_FragColor=vec4(col,1.);
 }`;
 const stellarFrag=glsl+vary+`
@@ -37,10 +54,52 @@ void main(){
   float layer=fbm(p*5.+tm*.085);
   float fire=ridge(p*17.+layer+tm*.068)+.33*fbm4(p*84.+seed);
   float limb=1.-sat(dot(normalize(vN),normalize(cameraPosition-vWorld)));
-  vec3 color=mix(vec3(1.8,.43,.038),vec3(2.,1.64,.68),sat(fire*.94+.24*layer-.12));
-  color+=limb*vec3(.44,.026,.0);
+  float grain=fbm4(p*133.+warp(p*34.+tm*.21)*2.+tm*.24);
+  float activeRegion=fbm4(p*6.+.5*layer+seed);
+  float spot=smoothstep(.68,.78,activeRegion+.09*(grain-.5));
+  float heat=sat(.7*fire+.95*grain+.27*layer-.48);
+  vec3 color=mix(vec3(.86,.14,.013),vec3(1.94,1.31,.49),heat);
+  color*=1.-.49*limb*limb;
+  color*=1.-.92*spot;
+  color+=vec3(.59,.34,.11)*exp(-62.*abs(activeRegion-.656));
   gl_FragColor=vec4(color,1.);
 }`;
+// Magnetic arches share two footpoints. During a storm their upper
+// strands detach and carry a widening plume out through the corona.
+const plasmaVertex=glsl+`
+uniform vec2 res;
+varying vec4 tint;
+void main(){
+  float id=position.x, u=position.y, strand=position.z;
+  float a=id*2.39996;
+  float phase=fract(tm/15.+floor(id/3.)*.37);
+  float flare=smoothstep(.07,.21,phase)*(1.-smoothstep(.21,.56,phase));
+  float lat=.59*sin(id*3.72);
+  vec3 base=vec3(cos(a)*cos(lat),sin(lat),sin(a)*cos(lat));
+  vec3 side=vec3(-sin(a),0.,cos(a));
+  vec3 up=cross(side,base);
+  float arch=sin(PI*u);
+  float flow=tm*2.6+strand*28.-u*15.;
+  float width=.09+.13*fract(id*.67);
+  vec3 dir=normalize(base+side*width*cos(PI*u)+up*(.12*cos(a)*cos(PI*u)+strand*.06+.021*sin(flow)*arch));
+  float h=arch*(width*(1.+strand*.42)+.024*sin(flow)+.18*flare);
+  float escape=step(.53,strand)*smoothstep(.14,.55,phase)*arch;
+  vec3 pos=dir*(.998+h+escape*(1.1+strand))+up*escape*.42*sin(strand*63.);
+  vec4 mv=modelViewMatrix*vec4(pos,1.);
+  gl_Position=projectionMatrix*mv;
+  gl_PointSize=clamp(res.y*length(modelMatrix[0].xyz)*(.014+.018*flare)/max(.1,-mv.z),1.4,19.);
+  float opacity=(.11+.21*flare)*(.72+.28*sin(flow));
+  if(strand>.53)opacity*=1.-smoothstep(.24,.54,phase);
+  tint=vec4(vec3(1.65,.28+.39*flare,.043),opacity);
+}`;
+function solarStorm(sphere,common){
+  const coords=[],random=rng(783);
+  for(let i=0;i<15;i++)for(let j=0;j<26;j++){
+    const strand=random()*2-1;
+    for(let k=0;k<112;k++)coords.push(i,(k+random())/112,strand);
+  }
+  points(sphere,common,{position:[coords,3]},plasmaVertex,sparkFrag,6);
+}
 const stoneVertex=glsl+`
 varying vec3 localP,worldP,normalP;
 varying float tone;
@@ -127,7 +186,8 @@ export function solarSystem(scene,common,planetRoot){
     if(i===0){
       sphere=mesh(holder,unit,shader(common,stellarFrag));
       sphere.scale.setScalar(radius);
-      flames=[glow(holder,[1.26,.493,.059],23,5,1),glow(holder,[1.,.54,.085],11,4)];
+      solarStorm(sphere,common);
+      flames=[glow(holder,[.82,.31,.04],23,5),glow(holder,[.74,.32,.035],11,4)];
     }else if(kind===3){
       holder.add(planetRoot);
     }else{

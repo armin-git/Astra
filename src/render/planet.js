@@ -27,7 +27,6 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
     float hole=(1.-smoothstep(.76,1.06,d))*smoothstep(0.,.25,hit.w);
     if(d>2.6)continue;
     float heat=exp(-hit.w*.045);
-    float wave=exp(-9.*abs(d-2.*(1.-exp(-hit.w*1.2))));
     float cracks=exp(-abs(detailNoise-.51)*36.)*(1.-smoothstep(.95,2.15,d));
     c*=1.-.48*(1.-smoothstep(.95,1.95,d))*smoothstep(0.,1.,hit.w);
     c+=vec3(1.7,.31,.042)*cracks*heat;
@@ -39,7 +38,7 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
       float melt=smoothstep(.32,.61,crust+.13*heat);
       c+=pool*heat*mix(vec3(.27,.022,.002),vec3(1.78,.61,.055),melt);
     }
-    c+=vec3(1.37,.33,.056)*(wall*(.16+1.65*heat)+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.+wave*exp(-hit.w*1.91));
+    c+=vec3(1.37,.33,.056)*(wall*(.16+1.65*heat)+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.);
     c+=vec3(1.,.7,.31)*exp(-d*2.3-3.*hit.w)*7.;
   }
   return c;
@@ -70,6 +69,26 @@ void main(){
   float fresnel=pow(1.-nv0,3.);
   vec3 sea=mix(vec3(.008,.083,.226),vec3(.029,.42,.77),smoothstep(.19,.546,h));
   sea+=vec3(.009,.48,.34)*shore*shore;
+  // Slower gravity waves trail the pressure front. Only water receives
+  // the changing slope, dark troughs and foam at breaking crests.
+  float swell=0.,foam=0.;
+  float ocean=(1.-land)*(1.-molten)*(1.-snow);
+  if(ocean>0.){
+    for(int i=0;i<10;i++){
+      vec4 hit=scars[i];
+      float seconds=hit.w;
+      if(seconds<0.||seconds>14.)break;
+      float arc=(.42+1.8*widths[i])*(1.-exp(-.175*seconds));
+      float x=(distance(q,hit.xyz)-2.*sin(.5*arc))/(.016+.0014*seconds);
+      if(x>3.||x< -12.)continue;
+      float power=smoothstep(.05,.7,seconds)*(1.-smoothstep(4.,14.,seconds));
+      float crest=cos(x*1.62)*exp(-abs(x)*(x>0.?1.3:.28))*power;
+      swell+=crest;
+      foam+=smoothstep(.09,.79,crest)*(.34+.56*wavelets+.37*shore);
+    }
+  }
+  sea*=1.+.39*clamp(swell,-1.,1.);
+  sea=mix(sea,vec3(.73,.95,1.),sat(foam));
   vec3 forest=mix(vec3(.015,.164,.113),vec3(.46,.68,.21),veins*veins);
   forest=mix(forest,vec3(.65,.15,.045)+vec3(.35,.42,.1)*veins,orchid);
   vec3 dry=mix(vec3(.51,.27,.165),vec3(.83,.66,.46),veins);
@@ -82,7 +101,7 @@ void main(){
   ground=mix(ground,vec3(.21,.14,.145)*(.23+.54*veins+.4*mountains),molten);
   // Screen-space terrain derivatives perturb the diffuse and specular normals.
   float rocky=mix(land,1.,molten);
-  float height=.0029*(rocky*(mountains+.54*veins)+.095*wavelets);
+  float height=.0029*(rocky*(mountains+.54*veins)+.095*wavelets)+.004*ocean*swell;
   vec3 grad=vec3(dFdx(height),dFdy(height),0.);
   vec3 bumps=normalize(n-grad*min(1500.,.55/max(length(fwidth(vWorld)),.00001)));
   float micro=mix(dot(bumps,lightDir),ndl,.24+.55*fresnel);
@@ -137,10 +156,37 @@ void main(){
 const cloudFrag=glsl+vary+weather+`
 uniform mat3 objectLight;
 uniform float cloudFade;
+uniform vec4 scars[10];
+uniform float widths[10];
 void main(){
   vec3 n=normalize(vN),q=normalize(vP),view=normalize(cameraPosition-vWorld);
   vec3 sun=objectLight*lightDir;
-  float c=clouds(q);
+  // A single pressure front on the cloud sphere. Chord distance is
+  // invariant around the impact axis, even at a pole or the UV seam.
+  float compression=0.,wake=0.,warmth=0.;
+  vec3 shift=vec3(0.);
+  for(int i=0;i<10;i++){
+    vec4 hit=scars[i];
+    float t=hit.w;
+    if(t<0.||t>=10.)break;
+    float theta=(.58+2.85*widths[i])*(1.-exp(-.43*t));
+    float delta=distance(q,hit.xyz)-2.*sin(.5*theta);
+    float width=.012+.005*t;
+    float x=delta/width;
+    if(x>4.)continue;
+    float energy=smoothstep(0.,.13,t)*(1.-smoothstep(3.,10.,t))/(1.+.13*t);
+    wake+=.8*energy*(1.-smoothstep(-.28,0.,delta));
+    if(x< -10.)continue;
+    float edge=exp(-sq(x)*1.4)*energy;
+    float trail=exp(-sq((x+2.4)*.47))*energy;
+    compression+=edge;
+    wake+=trail;
+    warmth+=edge*exp(-2.*t);
+    vec3 tangent=dot(q,hit.xyz)*q-hit.xyz;
+    shift+=tangent/max(.001,length(tangent))*(edge+.55*trail)*.038;
+  }
+  float c=clouds(normalize(q-shift));
+  c*=1.-.64*sat(wake);
   float day=smoothstep(-.16,.32,dot(n,lightDir));
   float facing=sat(dot(view,n));
   float fine=fbm4(q*107.+tm*.035);
@@ -153,6 +199,11 @@ void main(){
   float strike=pow(sat(sin(tm*3.17+floor(q.y*6.)*3.3)),46.)*pow(sat(sin(tm*24.)),3.);
   float flash=strike*(1.-day)*pow(smoothstep(.57,.78,soft),2.);
   color+=vec3(.64,.84,1.35)*flash;
+  // Condensation catches sunlight. Turbulence changes density only.
+  float mist=sat(compression)*(.43+.51*fine);
+  color=mix(color,vec3(.19,.24,.32)+day*vec3(.91,.86,.79),mist);
+  color+=vec3(.54,.23,.06)*warmth;
+  c=mix(c,1.,mist);
   c*=smoothstep(.93,1.85,age)*cloudFade*smoothstep(.0,.21,facing);
   gl_FragColor=vec4(color,c*.93);
 }`;

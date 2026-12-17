@@ -154,25 +154,6 @@ void main(){
   }
   gl_FragColor=vec4(acc.rgb/max(.001,acc.a),acc.a);
 }`;
-const rippleVertex=`
-uniform float elapsed,strength;
-varying vec2 st;
-void main(){
-  st=uv;
-  float a=uv.x*6.283185;
-  float r=(1.-exp(-elapsed*.49))*.84*strength*(.73+.45*uv.y);
-  vec3 p=vec3(sin(r)*cos(a),sin(r)*sin(a),cos(r))*1.032-vec3(0.,0.,1.);
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-}`;
-const rippleFrag=`
-uniform float elapsed;
-varying vec2 st;
-void main(){
-  float d=st.y-.59+.022*sin(st.x*69.115)+.013*sin(st.x*157.08);
-  float l=exp(-abs(d)*28.)+.46*exp(-abs(d+.16)*48.)+.19*exp(-abs(d)*5.);
-  vec3 c=mix(vec3(1.48,.59,.14),vec3(.41,.88,1.2),smoothstep(.15,1.,elapsed));
-  gl_FragColor=vec4(c,1.26*l*exp(-elapsed*.29)*(1.-smoothstep(4.,7.,elapsed)));
-}`;
 const rockVertex=glsl+`
 varying vec3 vP,vWorld,vN;
 void main(){
@@ -216,9 +197,6 @@ function projectile(host,surface,common){
   chips.attributes=new T.IcosahedronGeometry(1,1).attributes;
   chips.instanceCount=240;
   mesh(hit,chips,shader(u,'varying vec3 rockColor; void main(){gl_FragColor=vec4(rockColor,1.);}',{},shards),4).frustumCulled=false;
-  const front=mesh(hit,new T.PlaneGeometry(1,1,128,8),
-    shader(u,rippleFrag,{...add,side:T.DoubleSide,forceSinglePass:true},rippleVertex),8);
-  front.frustumCulled=false;
   const blast=glow(hit,[2.98,1.44,.51],.66,10,1);
   blast.position.z=.039;
   const fire=glow(hit,[2.,.33,.05],.36,11);
