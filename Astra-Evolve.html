@@ -163,6 +163,9 @@ input{accent-color:#9cecff;width:45%}
 .pill,.stops{border-radius:32px;padding:0 18px;height:44px;border:1px solid var(--line);background:#03071c99;backdrop-filter:blur(18px);font-weight:500;font-size:14px}
 .pill .icon{width:17px}
 .pill:hover{border-color:var(--a)}
+.meteor-guide{border-color:#ffc88a;animation:meteorHint 1.5s ease-in-out 4}
+@keyframes meteorHint{50%{box-shadow:0 0 20px #ffa04c80,inset 0 0 14px #ffa04c33}}
+@media(max-width:760px){.exploring ~ #toast{width:max-content;max-width:90vw;top:auto;bottom:140px;transform:translateX(-50%)}}
 .stops{gap:4px;height:54px;padding:5px;pointer-events:auto}
 .stops button{font-size:13px;gap:8px;height:40px;border-radius:24px;padding:0 16px}
 .stops .circle{min-width:40px;background:transparent;border:0;backdrop-filter:none;padding:0}
@@ -5595,8 +5598,8 @@ function menu(){
   $('actions').innerHTML=(checkpoint?btn('resume','Continue','play','primary',true)+btn('new','New universe','plus'):btn('new','New universe','play','primary',true))+btn('explore','World Forge','globe')+helpBtn()+settingsBtn();
   $('foot').innerHTML='<button data-a="track" title="'+'Next track'+'"><span class="eq '+(cfg.mute?'quiet':'')+'">'+[35,73,100,58,81,40].map((h,i)=>'<i style="--h:'+h+'%;--d:-'+i*.25+'s"></i>').join('')+'</span>'+Sound.title()+icon('next')+'</button>'+round('hide','Hide interface','eye');
 }
-function toast(text){
-  $('toast').textContent=text;$('toast').style.opacity=1;toastTime=2.2;
+function toast(text,duration=2.2){
+  $('toast').textContent=text;$('toast').style.opacity=1;toastTime=duration;
 }
 function announce(title,sub,dur=2.2){
   $('notice').innerHTML='<b>'+sub+'</b>'+title;
@@ -5700,7 +5703,7 @@ function action(a){
           universe?.focus(3);universe?.navigate(.34);
         }
         if(worldStage<1)worldStage=1;
-        toast('Click the planet to call down a meteor');
+        toast('Click anywhere on Astra to send a meteor there.',4);
       }
       explorerHUD();return;
     case 'collapse':
@@ -5840,7 +5843,9 @@ function explore(){
   showField();mode='explore';run=structuredClone(unlocked)||{seed:rand(1,50),genes:[0]};
   water=gene(2)?.61:.5;bio=1;tool='rotate';forgeOpen=W>=900&&H>570;collapse=-1;
   worldStage=4;autoSpin=true;explorerHUD();
+  if(!meteorTried)toast('Select Meteor, then click Astra to launch a meteor.',6);
 }
+let meteorTried=load('meteorTried',false);
 const stops=World.views?.map(v=>v[1])||[0,.34,.635,.958];
 function stopTour(){
   if(!touring)return;
@@ -5931,7 +5936,10 @@ function explorerHUD(){
     </div>`:''}
     <div class="forge-bottom">
       <div class="powers">
-        ${btn('impact','Meteor','bolt',tool==='impact'?'pill active':'pill')}
+        <button class="pill ${tool==='impact'?'active':!meteorTried?'meteor-guide':''}" data-a="impact"
+          aria-pressed="${tool==='impact'}" title="Select Meteor, then click Astra to choose the impact site.">
+          ${icon('bolt')}Meteor
+        </button>
         ${round('sun','Change light','sun')}
         ${round('spin','Toggle rotation','globe',autoSpin?'selected':'')}
       </div>
@@ -5969,6 +5977,7 @@ function strike(x,y){
   const n=universe.aim(x,y,W,H);
   if(!n)return toast('Aim at the planet surface');
   universe.showers.launch(n,true);Sound.fx('pass');
+  if(!meteorTried){meteorTried=true;save('meteorTried',true);$('toast').style.opacity=0;toastTime=0;}
 
 }
 function moveTarget(e){
