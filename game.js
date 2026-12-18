@@ -109,6 +109,7 @@ var Flight = (() => {
   return __toCommonJS(flight_exports);
 })();
 ;
+const ASTRA_VERSION="2.1.0-beta.1";
 'use strict';
 const $=id=>document.getElementById(id);
 const field=$('field'),c=field.getContext('2d'),space=$('space');
@@ -226,6 +227,7 @@ function menu(){
   $('tools').innerHTML=round('mute',cfg.mute?'Enable sound':'Mute',cfg.mute?'mute':'sound')+fsBtn();
   $('actions').innerHTML=(checkpoint?btn('resume','Continue','play','primary',true)+btn('new','New universe','plus'):btn('new','New universe','play','primary',true))+btn('explore','World Forge','globe')+helpBtn()+settingsBtn();
   $('foot').innerHTML='<button data-a="track" title="'+'Next track'+'"><span class="eq '+(cfg.mute?'quiet':'')+'">'+[35,73,100,58,81,40].map((h,i)=>'<i style="--h:'+h+'%;--d:-'+i*.25+'s"></i>').join('')+'</span>'+Sound.title()+icon('next')+'</button>'+round('hide','Hide interface','eye');
+  $('foot').innerHTML+='<span class="release">v'+ASTRA_VERSION.split('-')[0]+' <b>Beta</b></span>';
 }
 function toast(text,duration=2.2){
   $('toast').textContent=text;$('toast').style.opacity=1;toastTime=duration;

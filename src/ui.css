@@ -37,6 +37,10 @@ nav .primary{height:clamp(60px,8vh,100px);margin-bottom:clamp(7px,1.5vh,20px);fo
 footer{bottom:4.25vh;left:var(--edge);right:var(--edge);direction:ltr;justify-content:space-between;color:#d9e5ff;font-size:11px;text-shadow:0 1px 4px #000}
 footer button{min-height:36px;padding:0 5px;letter-spacing:inherit;text-transform:uppercase}
 footer .icon{font-size:14px}
+.release{order:1;margin-left:auto;white-space:nowrap;font:500 11px monospace;letter-spacing:.08em;color:#c9dafa;text-transform:none}
+.release b{display:inline-block;margin-left:4px;padding:3px 6px;border:1px solid #82eaff66;background:#0a213dc9;border-radius:5px;color:#98f5ff;font:600 10px "Segoe UI",sans-serif;letter-spacing:.15em;text-transform:uppercase}
+footer .circle{order:2}
+@media(max-width:480px){.release{position:absolute;bottom:100%;right:0}}
 .eq{display:flex;align-items:center;gap:3px;height:22px}
 .eq i{height:var(--h);width:2px;border-radius:4px;background:#a1eaff;animation:beat .85s ease-in-out infinite alternate;animation-delay:var(--d)}
 .quiet i{animation:none;height:3px}

@@ -10,7 +10,8 @@ esbuild.buildSync({
 const flight=esbuild.buildSync({
   entryPoints:['src/flight.js'],bundle:true,format:'iife',globalName:'Flight',target:'es2022',write:false
 }).outputFiles[0].text;
-const game=flight+';\n'+read('src/play.js');
+const version=require('./package.json').version;
+const game=flight+';\nconst ASTRA_VERSION='+JSON.stringify(version)+';\n'+read('src/play.js');
 new Function(game);
 fs.writeFileSync('game.js',game);
 const css=read('src/ui.css');
