@@ -5,6 +5,21 @@ import {ImpactMap} from '../src/render/impact-map.js';
 import {Showers} from '../src/render/meteors.js';
 
 const center=new T.Vector3(0,0,1);
+test('full charge excavates a deeper and wider basin and leaves higher peaks',()=>{
+  const depth=[];
+  for(const scale of [1,2,4]){
+    const map=new ImpactMap();
+    map.stamp({n:center,manual:true,radius:.047*3.8*scale});
+    depth.push(-map.height(center));
+    if(scale===4){
+      assert.ok(map.height(new T.Vector3(.3,0,1).normalize())<0);
+      const restored=new ImpactMap();
+      restored.restore(map.encode());
+      assert.equal(restored.height(center),map.height(center));
+    }
+  }
+  assert.ok(depth[2]>3*depth[0]&&depth[2]>depth[1]&&depth[1]>depth[0]);
+});
 function world(){
   const surface=new T.Group();
   const showers=new Showers(new T.Group(),surface,{},[]);

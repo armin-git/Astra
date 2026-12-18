@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {cityGL} from './city-impact.js';
-import {reliefGL,localRelief} from './impact-map.js';
+import {reliefGL,localRelief,tideGL} from './impact-map.js';
 import {glsl,clamp,ease,mix,attrs,mesh,shader,alpha} from './common.js';
 
 export const R=200000;
@@ -37,10 +37,8 @@ export function elevation(x,y){
   return mix(high+bend,blocks,urban);
 }
 
-export const air=reliefGL+cityGL+`
+export const air=reliefGL+cityGL+tideGL+`
 uniform mat3 objectLight;
-uniform vec4 scars[10];
-uniform float widths[10];
 uniform vec3 eye;
 uniform float terrainMix,seaZ,cityPower,growth;
 uniform sampler2D lightMap;
@@ -149,11 +147,24 @@ void main(){
 }`;
 const seaFrag=glsl+air+`
 varying vec3 loc;
+uniform vec4 cityTides[10];
 void main(){
   vec2 q=loc.xy;
+  vec3 globe=normalize(objectLight*vec3(q,200000.));
+  float phase=reliefHeight(globe)<-.5?basinPhase(globe):2.;
+  if(impactAt(q).g>.002){
+    for(int i=0;i<10;i++){
+      vec4 hit=cityTides[i];
+      if(hit.w<0.)break;
+      float d=distance(q,hit.xy)/hit.z;
+      if(d<1.){phase=min(phase,floodPhase(d,hit.w,hit.z*.001));break;}
+    }
+  }
   vec3 wave=vec3(q*vec2(.084,.32),tm*.24);
   wave.xy+=.63*warp(wave*.45).xy;
   vec2 perturb=warp(wave).xy+.47*warp(wave*3.45).xy;
+  phase+=.043*perturb.x+.16*(fbm4(loc*.024)-.5);
+  if(phase<0.&&age>=2.)discard;
   vec3 n=normalize(vec3(.125*perturb,1.));
   float day=smoothstep(-.22,.16,dawn);
   vec3 view=normalize(eye-loc);
@@ -178,6 +189,8 @@ void main(){
   float lava=1.-smoothstep(1.,2.,age);
   float hot=fbm4(vec3(q*.046,tm*.17));
   color=mix(color,vec3(.186,.049,.025)+vec3(1.83,.42,.031)*smoothstep(.23,.76,hot),lava);
+  float surf=exp(-max(phase,0.)*13.)*(.75+.32*cos(phase*150.+perturb.y*3.));
+  color+=vec3(.53,.91,1.)*surf*(.72+.38*perturb.x)*(.28+day)*(1.-lava);
   gl_FragColor=vec4(fogAt(color,loc),terrainMix*(1.-smoothstep(25700.,33500.,length(q))));
 }`;
 

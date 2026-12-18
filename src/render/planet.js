@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {reliefGL} from './impact-map.js';
+import {reliefGL,tideGL} from './impact-map.js';
 import {glsl,shader,mesh,basicVertex,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,sparkFrag} from './common.js';
 
 const weather=`
@@ -16,9 +16,24 @@ float clouds(vec3 p){
   return sat(smoothstep(.51,.745,h+.22*(cirrus-.42))+.24*smoothstep(.43,.72,cirrus)*smoothstep(.35,.56,h));
 }
 `;
-const impactsGL=reliefGL+`
-uniform vec4 scars[10];
-uniform float widths[10];
+const basinVertex=tideGL+`
+uniform float water,age;
+varying vec3 vP,vWorld,vN;
+void main(){
+  vec3 q=normalize(position);
+  float depth=max(0.,1.-length(position));
+  float lift=0.;
+  if(depth>.000001){
+    float phase=basinPhase(q);
+    lift=smoothstep(-.12,.14,phase)*smoothstep(1.,2.,age)*smoothstep(0.,.3,water);
+  }
+  vP=position+q*depth*lift;
+  vN=normalize(mat3(modelMatrix)*mix(normal,q,lift));
+  vec4 w=modelMatrix*vec4(vP,1.);
+  vWorld=w.xyz;
+  gl_Position=projectionMatrix*viewMatrix*w;
+}`;
+const impactsGL=reliefGL+tideGL+`
 vec3 applyScars(vec3 c,vec3 q,float detailNoise){
   c*=1.-archivedDamage(q)*(.82-.2*detailNoise);
   for(int i=0;i<10;i++){
@@ -40,7 +55,7 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
       float melt=smoothstep(.32,.61,crust+.13*heat);
       c+=pool*heat*mix(vec3(.27,.022,.002),vec3(1.78,.61,.055),melt);
     }
-    c+=vec3(1.37,.33,.056)*(wall*(.16+1.65*heat)+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.);
+    c+=vec3(1.37,.33,.056)*(wall*1.81*heat+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.);
     c+=vec3(1.,.7,.31)*exp(-d*2.3-3.*hit.w)*7.;
   }
   return c;
@@ -68,9 +83,22 @@ void main(){
   float snow=smoothstep(.905,.99,abs(q.y)+.41*(veins-.46)+.39*(base-.50));
   float high=smoothstep(.61,.76,h+.083*mountains);
   float wavelets=fbm4(terrain*166.+vec3(0.,0.,tm*.17));
+  float reliefUnits=reliefHeight(q);
+  float ridgeMask=smoothstep(.6,7.,reliefUnits)*(1.-molten);
+  float basin=smoothstep(.45,4.,-reliefUnits)*(1.-molten)*smoothstep(0.,.3,water);
+  float phase=2.;
+  if(basin>0.)phase=basinPhase(q)+.22*(veins-.5)+.063*(wavelets-.5);
+  float wet=basin*smoothstep(-.045,.055,phase);
+  float depth=sat(-reliefUnits/30.)*smoothstep(-.04,.31,phase);
+  land=mix(land,1.,ridgeMask)*(1.-wet);
+  snow*=1.-wet;
   float fresnel=pow(1.-nv0,3.);
   vec3 sea=mix(vec3(.008,.083,.226),vec3(.029,.42,.77),smoothstep(.19,.546,h));
   sea+=vec3(.009,.48,.34)*shore*shore;
+  vec3 lagoon=mix(vec3(.025,.64,.65),vec3(.006,.068,.24),sqrt(depth));
+  lagoon=mix(lagoon,vec3(.003,.018,.09),smoothstep(34.,124.,-reliefUnits)*depth);
+  lagoon*=.68+.62*wavelets+.13*sin(phase*94.+wavelets*5.)*exp(-6.*abs(phase));
+  sea=mix(sea,lagoon,wet);
   // Slower gravity waves trail the pressure front. Only water receives
   // the changing slope, dark troughs and foam at breaking crests.
   float swell=0.,foam=0.;
@@ -97,13 +125,16 @@ void main(){
   vec3 rock=mix(dry,forest,plants*smoothstep(.32,.52,twist1+.1*shore));
   rock=mix(rock,vec3(.66,.56,.44),.36*high);
   rock=mix(rock,vec3(.88,.87,.86),smoothstep(.55,.86,mountains)*high);
+  vec3 basalt=mix(vec3(.105,.078,.085),vec3(.66,.45,.31),mountains*veins*1.8);
+  basalt=mix(basalt,vec3(.86,.94,1.),smoothstep(15.,25.,reliefUnits+6.*mountains));
+  rock=mix(rock,basalt,ridgeMask);
   rock+=vec3(.16,.15,.11)*pow(shore,6.)*(1.-smoothstep(.534,.557,h));
   vec3 ground=mix(sea,rock,land);
   ground=mix(ground,vec3(.8,.94,1.),snow);
   ground=mix(ground,vec3(.21,.14,.145)*(.23+.54*veins+.4*mountains),molten);
   // Screen-space terrain derivatives perturb the diffuse and specular normals.
   float rocky=mix(land,1.,molten);
-  float height=.0029*(rocky*(mountains+.54*veins)+.095*wavelets)+.004*ocean*swell;
+  float height=.0029*(rocky*(mountains+.54*veins)+.095*wavelets)+.004*ocean*swell+.005*ridgeMask*mountains;
   vec3 grad=vec3(dFdx(height),dFdy(height),0.);
   vec3 bumps=normalize(n-grad*min(1500.,.55/max(length(fwidth(vWorld)),.00001)));
   float micro=mix(dot(bumps,lightDir),ndl,.24+.55*fresnel);
@@ -136,7 +167,12 @@ void main(){
   color+=vec3(.04,.15,.36)*exp(-abs(ndl)*7.)*smoothstep(0.,.35,nv0)*(1.-molten);
   float aurora=abs(q.y)-.806+.051*sin(q.x*12.+q.z*3.+tm*.35)+.043*veins;
   color+=vec3(.01,.69,.44)*exp(-abs(aurora)*35.)*(.16+veins)*(1.-day)*plants;
-  color=applyScars(color,q,veins);
+  vec3 scarred=applyScars(color,q,veins);
+  color=mix(scarred,color,wet);
+  float breaker=basin*exp(-abs(phase)*37.);
+  float wake=basin*smoothstep(0.,.04,phase)*exp(-phase*8.)*max(0.,cos(phase*134.+veins*8.));
+  color+=vec3(.57,.94,1.)*(breaker+.44*wake)*(.31+wavelets)*(.23+day);
+  color+=vec3(.85,.68,.47)*breaker*smoothstep(.38,.68,wavelets);
   // Magnetic filaments stretch with the circulating plasma.
   if(age<1.){
     vec3 field=q*4.5+seed;
@@ -301,7 +337,7 @@ export function planet(scene,common){
     ringNormal:new T.Vector3(),cloudFade:1,atmosphere:1,sphereSize:1,hero:0,
     scars:Array.from({length:10},()=>new T.Vector4(0,0,0,-1)),widths:new Float32Array(10)
   })};
-  const body=mesh(surface,bodyGeo,shader(local,landFrag));
+  const body=mesh(surface,bodyGeo,shader(local,landFrag,{},basinVertex));
   const clouds=mesh(surface,new T.SphereGeometry(1,192,128),shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
   clouds.scale.setScalar(1.028);
   const air=mesh(root,new T.SphereGeometry(1.26,128,80),shader(local,airFrag,{...add,side:T.BackSide}),3);

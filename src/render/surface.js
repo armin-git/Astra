@@ -60,6 +60,7 @@ export class Approach {
       lightMap:null,sunMatrix:new T.Matrix4(),shadowReady:0,
       frame:new T.Matrix4(),invP:new T.Matrix4(),strength:0})};
     this.local.cityMask={value:this.impacts.damage.texture};
+    this.local.cityTides={value:Array.from({length:10},()=>new T.Vector4(0,0,1,-1))};
     this.clouds=new T.Scene();
     const cover=shader(this.local,cloudShader,{transparent:true,depthTest:false,depthWrite:false},passVertex);
     mesh(this.clouds,new T.PlaneGeometry(2,2),cover).frustumCulled=false;
@@ -102,6 +103,12 @@ export class Approach {
     if(z<.42)return;
     this.build();
     const v=this.local,c=this.cam;
+    const hits=this.impacts.damage.hits,now=Date.now();
+    for(let i=0;i<10;i++){
+      const hit=hits[hits.length-1-i],slot=v.cityTides.value[i];
+      if(!hit||now-hit[4]>125000){slot.w=-1;break}
+      slot.set(hit[0],hit[1],hit[3],Math.max(0,(now-hit[4])/1000));
+    }
     // Rebase on Astra's +Z pole so house-sized details don't jitter in orbit coordinates.
     c.copy(worldCamera);
     c.position.z-=1;

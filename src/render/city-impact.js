@@ -11,7 +11,7 @@ uniform sampler2D cityMask;
 vec3 impactAt(vec2 xy){
   return textureLod(cityMask,.5+asinh(xy/950.)/8.7,0.).rgb;
 }
-float pitAt(vec3 damage){return 7.*damage.b-28.*damage.g;}
+float pitAt(vec3 damage){return 12.*damage.b-46.*damage.g;}
 `;
 export class CityDamage{
   constructor(){
@@ -27,12 +27,13 @@ export class CityDamage{
     this.reset();
     if(!Array.isArray(hits))return;
     for(const hit of hits){
-      if(Array.isArray(hit)&&hit.length===5&&hit.every(Number.isFinite)&&hit[3]>=20&&hit[3]<=420*4)
+      if(Array.isArray(hit)&&(hit.length===5||hit.length===6)&&hit.every(Number.isFinite)&&hit[3]>=20&&hit[3]<=420*4)
         this.stamp(hit);
     }
   }
   stamp(hit){
     const [x,y,z,r]=hit;
+    const charge=T.MathUtils.clamp(((hit[5]??1)-1)/3,0,1);
     this.hits.push(hit);
     const w=r*1.85;
     for(let j=index(y-w);j<=index(y+w);j++)for(let i=index(x-w);i<=index(x+w);i++){
@@ -40,9 +41,10 @@ export class CityDamage{
       const a=Math.atan2(dy,dx);
       const d=Math.hypot(dx,dy)/r*(1+.07*Math.sin(7*a+z)+.04*Math.sin(13*a+x));
       const k=4*(j*N+i),p=this.pixels;
-      p[k]=Math.min(255,p[k]+Math.round(255*T.MathUtils.smoothstep(1.6-d,0,1.2)));
-      p[k+1]=Math.min(255,p[k+1]+Math.round(96*Math.max(0,1-d*d)**1.5));
-      p[k+2]=Math.min(255,p[k+2]+Math.round(118*Math.exp(-(((d-1)/.18)**2))));
+      p[k]=Math.min(255,p[k]+Math.round(255*T.MathUtils.smoothstep(1.6+.18*charge-d,0,1.2)));
+      p[k+1]=Math.min(255,p[k+1]+Math.round((96+140*charge)*Math.max(0,1-d*d)**1.5));
+      const peaks=1+.34*Math.sin(9*a+x)+.24*Math.cos(17*a+y);
+      p[k+2]=Math.min(255,p[k+2]+Math.round((118+74*charge)*peaks*Math.exp(-(((d-1)/.18)**2))));
     }
     this.texture.needsUpdate=true;
   }
@@ -259,6 +261,7 @@ export class CityImpacts{
     if(!s)s=this.slots.reduce((a,b)=>a.time>b.time?a:b);
     if(s.root.visible&&!s.landed)this.land(s);
     const radius=T.MathUtils.clamp(cam.position.distanceTo(point)*.076,34,420)*scale;
+    s.scale=scale;
     s.root.position.copy(point);s.root.scale.setScalar(radius);
     s.time=-.85;s.landed=false;s.root.visible=true;
     s.dir.set(Math.random()>.5?.52:-.52,0,0).applyQuaternion(cam.quaternion);
@@ -270,7 +273,7 @@ export class CityImpacts{
   land(s){
     s.landed=true;
     const {x,y,z}=s.root.position;
-    this.damage.stamp([x,y,z,s.root.scale.x,Date.now()]);
+    this.damage.stamp([x,y,z,s.root.scale.x,Date.now(),s.scale]);
     this.rebuild();
   }
   tick(dt,onLand){

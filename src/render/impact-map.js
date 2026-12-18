@@ -15,6 +15,7 @@ export class ImpactMap {
   }
   stamp({n,radius,manual}){
     const lon=Math.atan2(n.z,n.x);
+    const charge=manual?T.MathUtils.clamp((radius/(.047*3.8)-1)/3,0,1):0;
     for(let y=0;y<H;y++){
       const lat=((y+.5)/H-.5)*Math.PI;
       const a=Math.sin(lat)*n.y,b=Math.cos(lat)*Math.hypot(n.x,n.z);
@@ -25,8 +26,13 @@ export class ImpactMap {
         const k=y*W+x;
         if(d>1.2)continue;
         const bowl=Math.max(0,1-d*d/.89)**1.6;
-        const rim=.32*Math.exp(-(((d-.97)/.116)**2));
-        const delta=(rim-bowl)*(manual?34:6);
+        // Fracture the uplift into spurs, saddles and occasional tall peaks.
+        const lng=((x+.5)/W-.5)*2*Math.PI;
+        const u=Math.cos(lat)*Math.cos(lng),v=Math.sin(lat),w=Math.cos(lat)*Math.sin(lng);
+        const fold=Math.sin(47*u+33*v-29*w)*Math.cos(57*w-38*v+15*u);
+        const ridge=.97+.046*fold;
+        const rim=(.41+.23*fold+.12*Math.sin(94*v+63*w))*Math.exp(-(((d-ridge)/.135)**2));
+        const delta=(rim*(1+.8*charge)-bowl*(1+2.5*charge))*(manual?34:6);
         this.data[k]=Math.round(T.MathUtils.clamp(this.data[k]+delta,0,255));
       }
     }
@@ -83,4 +89,22 @@ export const localRelief=reliefGL+`
 uniform mat3 objectLight;
 float displacement(vec3 p){
   return reliefHeight(normalize(objectLight*(vec3(p.xy,200000.))))*.28;
+}`;
+
+// Signed wave phase. The oldest basins stay full even after leaving the live list.
+export const tideGL=`
+uniform vec4 scars[10];
+uniform float widths[10];
+float floodPhase(float d,float seconds,float radius){
+  float travel=48.+min(45.,radius*108.);
+  return (seconds-12.)/travel-(1.-clamp(d,0.,1.));
+}
+float basinPhase(vec3 q){
+  for(int i=0;i<10;i++){
+    vec4 hit=scars[i];
+    if(hit.w<0.||hit.w>125.)break;
+    float d=distance(q,hit.xyz)/widths[i];
+    if(d<1.08)return floodPhase(d,hit.w,widths[i]);
+  }
+  return 2.;
 }`;
