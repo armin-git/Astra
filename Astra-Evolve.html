@@ -6265,7 +6265,8 @@ field.addEventListener('pointermove',e=>{
 field.addEventListener('contextmenu',e=>e.preventDefault());
 field.addEventListener('pointerdown',e=>{
   if(modal)return;
-  if(mode==='menu'){
+  const enteringForge=mode==='menu';
+  if(enteringForge){
     Sound.start();
     if(hiddenUI){hiddenUI=false;menu()}
     else if(universe){
@@ -6274,13 +6275,11 @@ field.addEventListener('pointerdown',e=>{
         const {yaw,tilt}=universe;
         explore();
         universe.yaw=yaw;universe.tilt=tilt;autoSpin=false;
-        if(worldStage<1)worldStage=1;
-        universe.showers.launch(hit,true);Sound.fx('pass');
         explorerHUD();
       }
       else scatter({x:e.clientX,y:e.clientY},'#99eeff',25,95,.6);
     }
-    return;
+    if(mode!=='explore')return;
   }
   if(!['run','explore'].includes(mode))return;
   stopTour();
@@ -6293,7 +6292,7 @@ field.addEventListener('pointerdown',e=>{
     }
   }
   held={id:e.pointerId,x:e.clientX,y:e.clientY,right:e.button===2};
-  if(mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
+  if(!enteringForge&&mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
     universe.zoom>=.15&&(universe.zoom<=.56||universe.zoom>=.81)&&worldStage>=.7){
     held.canStrike=true;
     held.started=performance.now();

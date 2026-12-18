@@ -67,7 +67,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   const {readFileSync}=await import('node:fs');
   const data=new Map();
   const game=readFileSync('game.js','utf8');
-  function open(){
+  function open(drag=false){
     const noop=()=>{},nodes={};
     const node=()=>({style:{},dataset:{},setPointerCapture:noop,addEventListener(type,fn){this[type]=fn},getContext:()=>({setTransform:noop}),
       querySelectorAll:()=>[],querySelector:()=>null});
@@ -82,7 +82,20 @@ test('Forge restores the same world and manual strike after a fresh browser sess
       assert,console
     });
     vm.runInContext(game,context);
-    vm.runInContext('explore()',context);
+    const field=nodes.field;
+    const down={pointerId:1,pointerType:'mouse',button:0,clientX:900,clientY:350};
+    model.aim=()=>center;
+    let dragged=0;
+    model.drag=dx=>{dragged+=dx};
+    field.pointerdown(down);
+    assert.equal(vm.runInContext('mode',context),'explore');
+    if(drag){
+      down.clientX+=30;
+      field.pointermove(down);
+      assert.equal(dragged,30);
+    }
+    field.pointerup({...down,type:'pointerup'});
+    assert.ok(!model.showers.slots.some(slot=>slot.active));
     return {model,eval:code=>vm.runInContext(code,context)};
   }
   const first=open();
@@ -90,7 +103,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   first.eval('water=.39;bio=.65;autoSpin=false;universe.yaw=.27');
   strike(first.model.showers,center);
   first.eval('drawWorld(.01);fly(3);fly(1);drawWorld(.01)');
-  const second=open();
+  const second=open(true);
   assert.equal(second.eval('run.seed'),seed);
   assert.equal(second.eval('water'),.39);
   assert.equal(second.eval('bio'),.65);
