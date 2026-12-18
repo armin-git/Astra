@@ -538,48 +538,72 @@ function updateForge(){
 function drawCharge({x,y},ms){
   if(ms<=2000)return;
   const {progress:p,scale}=Flight.meteorCharge(ms);
-  const t=cfg.motion?ms*.001:0,top=-TAU/4;
-  const hue=185-165*p,ink='hsl('+hue+' 100% 67%)';
-  c.save();
-  c.translate(x,y);
-  c.globalAlpha=Math.min(1,(ms-2000)/160);
-  const arc=(r,a,b,width,color)=>{
-    c.beginPath();c.arc(0,0,r,a,b);c.lineWidth=width;c.strokeStyle=color;c.stroke();
+  const t=cfg.motion?ms*.001:0;
+  const w=Math.min(340,W-48),end=w*p,hue=188-170*p;
+  const ink='hsl('+hue+' 100% 65%)';
+  const line=(a,b,d,e,color,width=1)=>{
+    c.beginPath();c.moveTo(a,b);c.lineTo(d,e);
+    c.lineWidth=width;c.strokeStyle=color;c.stroke();
   };
-  arc(51,0,TAU,16,'#031021ce');
-  arc(51,0,TAU,6,'#284354');
-  c.shadowColor=ink;c.shadowBlur=10;
-  arc(51,top,top+p*TAU,6,ink);
-  arc(51,top,top+p*TAU,1.4,'white');
+  c.save();
+  c.globalAlpha=Math.min(1,(ms-2000)/180);
+  // Leave the target unobstructed even when the rail slides away from an edge.
+  c.translate(x,y);
+  for(const side of [-1,1]){
+    line(side*8,0,side*16,0,ink,1.5);
+    line(0,side*8,0,side*16,ink,1.5);
+  }
+  const left=clamp(x-w/2,24,W-w-24);
+  c.translate(left-x,(y>158?-86:92));
+  c.beginPath();
+  c.moveTo(-14,-34);c.lineTo(w+2,-34);c.lineTo(w+14,-22);
+  c.lineTo(w+14,32);c.lineTo(-2,32);c.lineTo(-14,20);c.closePath();
+  c.fillStyle='rgba(2,9,23,.91)';c.fill();
+  c.strokeStyle='#89cfff63';c.lineWidth=1;c.stroke();
+  line(-14,-34,26,-34,ink,2);
+  line(w-26,32,w+14,32,ink,2);
+  c.textBaseline='middle';c.textAlign='left';
+  c.font='bold 12px monospace';c.fillStyle=ink;
+  c.fillText(p===1?'OVERDRIVE':'METEOR CHARGE',0,-17);
+  c.textAlign='right';c.fillStyle='white';
+  c.font='bold 15px monospace';c.fillText(Math.floor(p*100)+'%',w,-17);
+  c.fillStyle='#1c3449';c.fillRect(0,-5,w,10);
+  const beam=c.createLinearGradient(0,0,w,0);
+  beam.addColorStop(0,'#2474ff');beam.addColorStop(.32,'#48eeff');
+  beam.addColorStop(.68,'#b593ff');beam.addColorStop(.88,'#ff6836');beam.addColorStop(1,'#ffca65');
+  c.shadowColor=ink;c.shadowBlur=13;c.fillStyle=beam;c.fillRect(0,-5,end,10);
   c.shadowBlur=0;
-  for(let i=0;i<60;i++){
-    const a=top+i*TAU/60;
-    arc(i%5?59:61,a,a+.018,i%5?3:7,i/60<=p?ink:'#b4deed92');
+  for(let i=1;i<30;i++){
+    const a=i*w/30;
+    line(a-1,5,a+1,-5,'#02112699',1.5);
+    if(i%5===0)line(a,7,a,10,'#a7daf9aa');
   }
-  for(let i=0;i<3;i++){
-    const a=i*TAU/3-t*.9;
-    arc(40,a,a+1.1,1.5,ink);
+  c.save();c.globalCompositeOperation='lighter';
+  c.shadowColor=ink;c.shadowBlur=7;
+  for(let j=0;j<2;j++){
+    c.beginPath();c.moveTo(0,0);
+    for(let i=1;i<56;i++){
+      const f=i/56;
+      c.lineTo(f*end,Math.sin(f*3.14)*Math.sin(i*23+t*14+j*3)*(2+4*p)*Math.cos(i*4-t*7));
+    }
+    c.lineTo(end,0);c.strokeStyle=j?ink:'#ffffffcf';c.lineWidth=1;c.stroke();
   }
-  // Infalling sparks and a growing molten core at the strike point.
-  c.fillStyle=ink;
-  for(let i=0;i<16+24*p;i++){
-    const f=(i*.618+t*.65)%1,a=i*2.4+f*.65+t*.28,r=76-f*54;
-    c.fillRect(Math.cos(a)*r,Math.sin(a)*r,1+f,1+f);
+  for(let i=0;i<26;i++){
+    const f=(i*.618+t*(1.3+i%4*.2))%1;
+    const a=end-f*Math.min(end,35+i*4),b=f*Math.sin(i*7)*(9+p*9);
+    c.globalAlpha=(1-f)*Math.min(1,p*10);
+    line(a,b,a+5*(1-f),b*.85,ink,1.4);
   }
-  const r=6*scale;
-  const core=c.createRadialGradient(-r*.3,-r*.3,0,0,0,r);
-  core.addColorStop(0,'white');core.addColorStop(.45,ink);core.addColorStop(1,'#051020');
-  c.shadowColor=ink;c.shadowBlur=14;
-  c.fillStyle=core;c.beginPath();c.arc(0,0,r,0,TAU);c.fill();
-  c.shadowBlur=0;
-  c.translate(clamp(x,105,W-105)-x,y>150?-105:105);
-  c.fillStyle='#030e1df2';c.strokeStyle=ink;c.lineWidth=1;
-  c.beginPath();c.roundRect(-99,-27,198,54,9);c.fill();c.stroke();
-  c.textAlign='center';c.textBaseline='middle';
-  c.fillStyle=ink;c.font='bold 11px monospace';
-  c.fillText(p===1?'MAX CHARGE  /  RELEASE':'METEOR  /  RELEASE TO FIRE',0,-10);
-  c.font='bold 14px monospace';c.fillStyle='white';
-  c.fillText(scale.toFixed(2)+'×   '+Math.floor(p*100)+'%   '+Math.min(30,ms/1000).toFixed(1)+'s',0,10);
+  c.restore();
+  c.shadowColor=ink;c.shadowBlur=12;
+  line(end,-9,end,9,'white',3);
+  line(Math.max(0,end-19),0,end+7,0,'#ffffffd9',1);
+  c.shadowBlur=0;c.font='bold 11px monospace';
+  c.fillText(scale.toFixed(2)+'×',w,20);
+  c.textAlign='left';c.fillStyle=p===1?ink:'#bcd9ee';
+  c.fillText(p===1?'MAX  /  RELEASE TO FIRE':'RELEASE TO FIRE',0,20);
+  c.textAlign='center';c.fillStyle='white';
+  c.fillText(Math.min(30,ms/1000).toFixed(1)+'s',w*.61,20);
   c.restore();
 }
 function strike(x,y,scale=1){

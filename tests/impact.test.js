@@ -114,6 +114,15 @@ test('Forge restores the same world and manual strike after a fresh browser sess
     return {model,eval:code=>vm.runInContext(code,context)};
   }
   const first=open();
+  const widths=[],labels=[];
+  const ctx=first.eval('c');
+  for(const name of ['save','restore','translate','beginPath','moveTo','lineTo','closePath','fill','stroke'])ctx[name]=()=>{};
+  ctx.createLinearGradient=()=>({addColorStop(){}});
+  ctx.fillRect=(x,y,w)=>widths.push(w);
+  ctx.fillText=text=>labels.push(text);
+  first.eval('for(const ms of [2000,16000,30000])drawCharge({x:20,y:80},ms)');
+  assert.deepEqual(widths,[340,170,340,340]);
+  assert.ok(labels.includes('50%')&&labels.includes('100%'));
   const seed=first.eval('run.seed');
   first.eval('water=.39;bio=.65;autoSpin=false;universe.yaw=.27');
   strike(first.model.showers,center);
