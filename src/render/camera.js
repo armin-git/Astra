@@ -29,6 +29,10 @@ export function lensAt(camera,z,{w,h,x,y,azimuth=0,pitch=0,panX=0,panY=0,radius=
   camera.position.set(tx+f*r,ty-g*r,base+alt*Math.cos(angle)).multiplyScalar(radius);
   camera.up.set(-f,g,0);
   camera.lookAt(tx*radius,ty*radius,base*radius);
+  // Turn in place at street level so near and distant objects move together.
+  const city=ease(.72,.81,z);
+  camera.position.x-=city*f*r*radius;
+  camera.position.y+=city*(g-1)*r*radius;
   camera.updateProjectionMatrix();
   camera.projectionMatrix.elements[8]=1-2*x+shake;
   camera.projectionMatrix.elements[9]=2*y-1-shake*.41;

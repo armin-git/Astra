@@ -4,6 +4,20 @@ import * as Flight from '../src/flight.js';
 import {heightAt,lensAt,moveLens} from '../src/render/camera.js';
 import * as T from 'three';
 
+test('city rotation moves foreground and skyline right together without translating the eye',()=>{
+  for(const z of [.81,.958,1]){
+    const cam=new T.PerspectiveCamera(),opts={w:1600,h:900,x:.5,y:.5};
+    lensAt(cam,z,opts);
+    const eye=cam.position.clone();
+    const points=[.65,6].map(k=>new T.Vector3(0,k*heightAt(z),-.19*heightAt(z)).add(eye));
+    for(const direction of [1,-1]){
+      lensAt(cam,z,{...opts,azimuth:direction*.15});
+      assert.ok(cam.position.distanceTo(eye)<1e-10);
+      for(const p of points)assert.ok(p.clone().project(cam).x*direction>0);
+    }
+  }
+});
+
 for(const rate of [90,144,240]){
   test('Resting pulse bends back to cursor at '+rate+' Hz',()=>{
     const p=Flight.create(400,300,3),aim={x:400,y:300},dir={x:1,y:0,len:100};
