@@ -27,7 +27,7 @@ export class CityDamage{
     this.reset();
     if(!Array.isArray(hits))return;
     for(const hit of hits){
-      if(Array.isArray(hit)&&hit.length===5&&hit.every(Number.isFinite)&&hit[3]>=20&&hit[3]<=500)
+      if(Array.isArray(hit)&&hit.length===5&&hit.every(Number.isFinite)&&hit[3]>=20&&hit[3]<=420*4)
         this.stamp(hit);
     }
   }
@@ -250,7 +250,7 @@ export class CityImpacts{
     this.rebuild();
     for(const s of this.slots)s.root.visible=false;
   }
-  launch(point,cam,sea){
+  launch(point,cam,sea,scale=1){
     let s=this.slots.find(v=>!v.root.visible);
     if(!s&&this.slots.length<8){
       s=eventSlot(this.scene,this.common);
@@ -258,7 +258,7 @@ export class CityImpacts{
     }
     if(!s)s=this.slots.reduce((a,b)=>a.time>b.time?a:b);
     if(s.root.visible&&!s.landed)this.land(s);
-    const radius=T.MathUtils.clamp(cam.position.distanceTo(point)*.076,34,420);
+    const radius=T.MathUtils.clamp(cam.position.distanceTo(point)*.076,34,420)*scale;
     s.root.position.copy(point);s.root.scale.setScalar(radius);
     s.time=-.85;s.landed=false;s.root.visible=true;
     s.dir.set(Math.random()>.5?.52:-.52,0,0).applyQuaternion(cam.quaternion);

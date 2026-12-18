@@ -69,7 +69,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   const game=readFileSync('game.js','utf8');
   function open(){
     const noop=()=>{},nodes={};
-    const node=()=>({style:{},dataset:{},addEventListener:noop,getContext:()=>({setTransform:noop}),
+    const node=()=>({style:{},dataset:{},setPointerCapture:noop,addEventListener(type,fn){this[type]=fn},getContext:()=>({setTransform:noop}),
       querySelectorAll:()=>[],querySelector:()=>null});
     const model={showers:world(),reset(){this.showers.reset();this.yaw=this.tilt=this.sunGoal=0},
       resize:noop,screenLabels:()=>[],render:()=>true,focus:noop,navigate:noop,zoom:.34,target:3};
@@ -97,4 +97,23 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   assert.equal(second.model.yaw,.27);
   assert.ok(second.model.showers.map.height(center)<-.01);
   assert.ok(second.model.showers.lastImpact.equals(center));
+  const event={pointerId:1,pointerType:'mouse',button:0,clientX:500,clientY:350,type:'pointerup'};
+  const field=second.eval('field'),shots=[];
+  second.model.zoom=.958;
+  second.model.cityStrike=(x,y,w,h,scale)=>shots.push(scale);
+  second.model.drag=()=>{};
+  for(const duration of [100,31000,31000]){
+    field.pointerdown(event);
+    second.eval('held.started-='+duration);
+    if(shots.length===2)field.pointermove({...event,clientX:550});
+    field.pointerup(event);
+  }
+  assert.deepEqual(shots,[1,4]);
+  second.model.zoom=.34;
+  second.model.aim=()=>center;
+  field.pointerdown(event);
+  second.eval('held.started-=31000');
+  field.pointerup(event);
+  second.model.showers.tick(1.2,false,false);
+  assert.equal(second.model.showers.scars[0].radius,.047*4*3.8);
 });

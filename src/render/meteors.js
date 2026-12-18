@@ -243,10 +243,10 @@ export class Showers {
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
     this.turn=0;this.cursor=0;this.delay=1.35;
   }
-  launch(q=null,manual=false){
+  launch(q=null,manual=false,scale=1){
     const s=this.slots.find(slot=>!slot.active)??this.slots.reduce((a,b)=>a.time>b.time?a:b),u=s.u;
     const r=this.rnd,sign=r()>.5?1:-1;
-    const size=manual?.047:q?.025+r()*.009:.009+r()*.015;
+    const size=manual?.047*scale:q?.025+r()*.009:.009+r()*.015;
     const ice=!q&&r()>.32;
     s.active=true;s.landed=false;s.manual=manual;s.impact=!!q;
     s.trail.visible=true;s.hit.visible=false;

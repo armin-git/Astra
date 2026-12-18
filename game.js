@@ -24,6 +24,7 @@ var Flight = (() => {
     burst: () => burst,
     create: () => create,
     goal: () => goal,
+    meteorCharge: () => meteorCharge,
     powers: () => powers,
     pulseEnergy: () => pulseEnergy,
     resize: () => resize
@@ -100,6 +101,10 @@ var Flight = (() => {
   }
   function pulseEnergy(era, assist) {
     return assist ? Math.ceil(goal(era, true) / 4) : 0;
+  }
+  function meteorCharge(ms) {
+    const progress = Math.min(1, Math.max(0, (ms - 2e3) / 28e3));
+    return { progress, scale: 1 + 3 * progress };
   }
   return __toCommonJS(flight_exports);
 })();
@@ -638,17 +643,64 @@ function updateForge(){
   for(const [i,el] of [...$('hud').querySelectorAll('.stop')].entries()){
     el.classList.toggle('active',nearest===i);
   }
-  const hint=touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Drag to rotate · Click to strike':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
+  const hint=touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Drag to rotate · Click to strike · Hold 2s to charge':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
   if($('exploreHint').textContent!==hint)$('exploreHint').textContent=hint;
 }
-function strike(x,y){
+function drawCharge({x,y},ms){
+  if(ms<=2000)return;
+  const {progress:p,scale}=Flight.meteorCharge(ms);
+  const t=cfg.motion?ms*.001:0,top=-TAU/4;
+  const hue=185-165*p,ink='hsl('+hue+' 100% 67%)';
+  c.save();
+  c.translate(x,y);
+  c.globalAlpha=Math.min(1,(ms-2000)/160);
+  const arc=(r,a,b,width,color)=>{
+    c.beginPath();c.arc(0,0,r,a,b);c.lineWidth=width;c.strokeStyle=color;c.stroke();
+  };
+  arc(51,0,TAU,16,'#031021ce');
+  arc(51,0,TAU,6,'#284354');
+  c.shadowColor=ink;c.shadowBlur=10;
+  arc(51,top,top+p*TAU,6,ink);
+  arc(51,top,top+p*TAU,1.4,'white');
+  c.shadowBlur=0;
+  for(let i=0;i<60;i++){
+    const a=top+i*TAU/60;
+    arc(i%5?59:61,a,a+.018,i%5?3:7,i/60<=p?ink:'#b4deed92');
+  }
+  for(let i=0;i<3;i++){
+    const a=i*TAU/3-t*.9;
+    arc(40,a,a+1.1,1.5,ink);
+  }
+  // Infalling sparks and a growing molten core at the strike point.
+  c.fillStyle=ink;
+  for(let i=0;i<16+24*p;i++){
+    const f=(i*.618+t*.65)%1,a=i*2.4+f*.65+t*.28,r=76-f*54;
+    c.fillRect(Math.cos(a)*r,Math.sin(a)*r,1+f,1+f);
+  }
+  const r=6*scale;
+  const core=c.createRadialGradient(-r*.3,-r*.3,0,0,0,r);
+  core.addColorStop(0,'white');core.addColorStop(.45,ink);core.addColorStop(1,'#051020');
+  c.shadowColor=ink;c.shadowBlur=14;
+  c.fillStyle=core;c.beginPath();c.arc(0,0,r,0,TAU);c.fill();
+  c.shadowBlur=0;
+  c.translate(clamp(x,105,W-105)-x,y>150?-105:105);
+  c.fillStyle='#030e1df2';c.strokeStyle=ink;c.lineWidth=1;
+  c.beginPath();c.roundRect(-99,-27,198,54,9);c.fill();c.stroke();
+  c.textAlign='center';c.textBaseline='middle';
+  c.fillStyle=ink;c.font='bold 11px monospace';
+  c.fillText(p===1?'MAX CHARGE  /  RELEASE':'METEOR  /  RELEASE TO FIRE',0,-10);
+  c.font='bold 14px monospace';c.fillStyle='white';
+  c.fillText(scale.toFixed(2)+'×   '+Math.floor(p*100)+'%   '+Math.min(30,ms/1000).toFixed(1)+'s',0,10);
+  c.restore();
+}
+function strike(x,y,scale=1){
   if(universe?.target===3&&universe.zoom>=.81){
-    universe.cityStrike(x,y,W,H);Sound.fx('pass');return;
+    universe.cityStrike(x,y,W,H,scale);Sound.fx('pass');return;
   }
   if(!universe||universe.target!==3||worldStage<.7||universe.zoom>.56)return toast('Select Astra in orbit first');
   const n=universe.aim(x,y,W,H);
   if(!n)return toast('Aim at the planet surface');
-  universe.showers.launch(n,true);Sound.fx('pass');
+  universe.showers.launch(n,true,scale);Sound.fx('pass');
   autoSpin=false;
   $('hud').querySelector('[data-a="spin"]')?.classList.remove('selected');
   if(!meteorTried){meteorTried=true;save('meteorTried',true);$('hud').querySelector('.meteor-guide')?.classList.remove('meteor-guide');$('toast').style.opacity=0;toastTime=0;}
@@ -716,6 +768,8 @@ field.addEventListener('pointerdown',e=>{
   if(mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
     universe.zoom>=.15&&(universe.zoom<=.56||universe.zoom>=.81)&&worldStage>=.7){
     held.canStrike=true;
+    held.started=performance.now();
+    held.city=universe.zoom>=.81;
     held.threshold=e.pointerType==='touch'?10:5;
   }
   if(mode==='run'){
@@ -729,9 +783,12 @@ for(const ev of ['pointerup','pointercancel','lostpointercapture'])field.addEven
   const press=held;
   held=null;
   if(ev==='pointerup'&&press.canStrike&&mode==='explore'&&!modal&&!e.shiftKey&&collapse<0&&
-    Math.hypot(e.clientX-press.x,e.clientY-press.y)<press.threshold)strike(e.clientX,e.clientY);
+    Math.hypot(e.clientX-press.x,e.clientY-press.y)<press.threshold)
+    strike(e.clientX,e.clientY,Flight.meteorCharge(performance.now()-press.started).scale);
 });
+window.addEventListener('blur',()=>{held=null;fingers.clear()});
 field.addEventListener('wheel',e=>{
+  if(held?.canStrike)held.canStrike=false;
   if(modal||!['explore','run','menu'].includes(mode))return;
   e.preventDefault();
   if(mode==='menu')explore();
@@ -1139,7 +1196,7 @@ function drawWorld(dt){
   }
   const scene={
     actor:mode==='run'?{player,wisps,foes,orbs,stage:run.stage,vortex,dash,immune,orange:gene(1),purple:gene(3),scale:D}:null,
-    w:W,h:H,dt,mode,elapsed:age,spin:!view||autoSpin,quality:cfg.quality,motion:cfg.motion,
+    w:W,h:H,dt,mode,elapsed:age,spin:!view||(autoSpin&&!held?.canStrike),quality:cfg.quality,motion:cfg.motion,
     seed:menu?(previewWorld?.seed??unlocked?.seed??13.74):run.seed,age:menu?4:view?worldStage:run.stage,
     water:menu?(previewWorld?.water??.48):view?water:gene(2)?.61:.5,life:menu?(previewWorld?.bio??1):view?bio:1,
     rings:menu||gene(0)?1.14:.77,orchid:+(!menu&&gene(5)),azure:+(!menu&&gene(7)),
@@ -1356,6 +1413,11 @@ function frame(now){
   }else drawWorld(live);
   shake=Math.max(0,shake-live);
   effects(live);
+  if(held?.canStrike){
+    if(mode!=='explore'||modal||collapse>=0||universe.target!==3||
+      (held.city?universe.zoom<.81:universe.zoom<.15||universe.zoom>.56))held.canStrike=false;
+    else drawCharge(held,now-held.started);
+  }
   if(mode==='explore')updateForge();
   if(noticeTime>0&&(noticeTime-=dt)<=0)$('notice').style.opacity=0;
   if(toastTime>0&&(toastTime-=dt)<=0)$('toast').style.opacity=0;

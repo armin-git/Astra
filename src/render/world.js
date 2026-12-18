@@ -97,11 +97,11 @@ class Universe {
     const hit=this.ray.intersectObject(this.planet.body,false)[0];
     return hit?this.planet.surface.worldToLocal(hit.point).normalize():null;
   }
-  cityStrike(x,y,w,h){
+  cityStrike(x,y,w,h,scale=1){
     const a=this.approach;
     if(!a.map||this.zoom<.81||this.target!==HOME)return;
     const point=a.impacts.pickPass.pick(this.renderer,a,x/w,y/h);
-    a.impacts.launch(point,a.cam,a.local.seaZ.value);
+    a.impacts.launch(point,a.cam,a.local.seaZ.value,scale);
   }
   reset(mode,instant=false){
     const menu=mode==='menu';
