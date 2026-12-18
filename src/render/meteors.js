@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {ImpactMap} from './impact-map.js';
+import {ejectaField} from './ejecta.js';
 import {group,mesh,glow,points,glsl,vary,add,shader,uniforms,rng,sparkFrag,TAU,clamp,ease,mix} from './common.js';
 
 const Z=new T.Vector3(0,0,1);
@@ -203,7 +204,7 @@ function projectile(host,surface,common){
   const fire=glow(hit,[2.,.33,.05],.36,11);
   fire.position.z=.058;
   trail.visible=hit.visible=false;
-  return {u,trail,hit,stone,halo,blast,fire,active:false,start:new T.Vector3(),end:new T.Vector3(),q:new T.Vector3()};
+  return {u,trail,hit,stone,halo,blast,fire,dust:ejectaField(hit,u),active:false,start:new T.Vector3(),end:new T.Vector3(),q:new T.Vector3()};
 }
 
 // Fixed pool bounds memory use even when a whole swarm is launched by hand.
@@ -249,6 +250,7 @@ export class Showers {
     const size=manual?.047*scale:q?.025+r()*.009:.009+r()*.015;
     const ice=!q&&r()>.32;
     s.active=true;s.landed=false;s.manual=manual;s.impact=!!q;
+    s.dust.reset();
     s.trail.visible=true;s.hit.visible=false;
     s.time=0;s.duration=q?(manual?1.14:1.48):2.1+r()*.63;
     u.size.value=size;u.ice.value=+ice;
@@ -323,6 +325,7 @@ export class Showers {
           if(visible)sound?.(s.manual?'crater':'rumble');
         }
         u.elapsed.value=after;
+        s.dust.update(after);
         const size=u.strength.value;
         s.blast.scale.setScalar(size*(.31+.64*ease(0,.24,after)));
         s.fire.scale.setScalar(size*(.14+.52*ease(0,1.8,after)));

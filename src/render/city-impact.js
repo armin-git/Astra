@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {shader,uniforms,glsl,add,alpha,mesh,glow,rng,TAU,points,sparkFrag} from './common.js';
 import {localRelief} from './impact-map.js';
+import {ejectaField} from './ejecta.js';
 
 // More texels per metre near the center without clipping the outer valley.
 const N=2048,scale=950,limit=4.35;
@@ -191,7 +192,7 @@ function eventSlot(scene,common){
     return {x:Math.cos(a),y:Math.sin(a),dist:.42+rnd()*1.42,h:.26+rnd()*1.1,
       scale:new T.Vector3(.018+rnd()*.068,.014+rnd()*.065,.027+rnd()*.078)};
   });
-  return {root,u,plume,stone,tail,halo,flash,sparks,rock,pieces,dir:new T.Vector3()};
+  return {root,u,plume,stone,tail,halo,flash,sparks,rock,pieces,dust:ejectaField(root,u,true),dir:new T.Vector3()};
 }
 const rubbleVertex=localRelief+cityGL+`
 varying vec3 shade;
@@ -262,6 +263,7 @@ export class CityImpacts{
     if(s.root.visible&&!s.landed)this.land(s);
     const radius=T.MathUtils.clamp(cam.position.distanceTo(point)*.076,34,420)*scale;
     s.scale=scale;
+    s.dust.reset();
     s.root.position.copy(point);s.root.scale.setScalar(radius);
     s.time=-.85;s.landed=false;s.root.visible=true;
     s.dir.set(Math.random()>.5?.52:-.52,0,0).applyQuaternion(cam.quaternion);
@@ -288,6 +290,7 @@ export class CityImpacts{
   animate(s){
     const t=s.time;
     s.u.elapsed.value=t;
+    s.dust.update(t);
     s.stone.visible=s.halo.visible=s.tail.visible=t<0;
     s.plume.visible=s.flash.visible=t>=0;
     s.sparks.visible=t>=0&&t<3;
