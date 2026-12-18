@@ -1,11 +1,12 @@
 import * as T from 'three';
+import {cityGL} from './city-impact.js';
 import {localRelief} from './impact-map.js';
 import {glsl,shader,mesh,rng,group,TAU,clamp,ease,mix} from './common.js';
 import {river,bank,elevation,air,noise2} from './terrain.js';
 
 // The same vertex code drives the visible geometry and the shadow pass. Sizes
 // and origins are local metres. Batching keeps draw calls independent of population.
-const vertex=localRelief+`
+const vertex=localRelief+cityGL+`
 uniform float cityPower,growth,tm,seaZ;
 attribute vec4 origin,shape,paint;
 varying vec3 loc,norm,paintRGB,lp,extent;
@@ -44,6 +45,14 @@ void main(){
   float s=sin(a),c=cos(a);
   mat2 basis=mat2(c,s,-s,c);
   loc=anchor+vec3(basis*lp.xy,lp.z);
+  vec3 scar=impactAt(anchor.xy);
+  if(kind!=11.&&kind!=12.&&kind!=10.&&max(extent.x,extent.y)<160.){
+    float damage=smoothstep(.22,.98,scar.r);
+    float h=max(0.,loc.z-12.);
+    loc.xy+=damage*h*vec2(.18*sin(anchor.x),.21*cos(anchor.y));
+    loc.z-=damage*h*(.66+.31*abs(sin(salt*42.+lp.x*.43+lp.y*.28)));
+    loc.z+=pitAt(scar);
+  }
   if(kind!=8.&&kind!=10.)loc.z+=displacement(loc);
   norm=vec3(basis*normal.xy,normal.z);
   if(kind==3.&&abs(normal.x)>.8)norm=normalize(norm+vec3(0.,0.,1.56));
@@ -149,6 +158,9 @@ void main(){
     }
   }
   color+=vec3(.022,.019,.018);
+  vec3 localHit=impactAt(loc.xy);
+  if(localHit.r>.89&&kind!=10.)discard;
+  color=mix(color,vec3(.052,.04,.032)*(.3+lighting)*(.35+nv(loc*.48)),smoothstep(.07,.88,localHit.r));
   gl_FragColor=vec4(fogAt(color,loc),1.);
 }`;
 const color=rgb=>[(rgb>>16)/255,((rgb>>8)&255)/255,(rgb&255)/255];

@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {R,terrain} from './terrain.js';
+import {CityImpacts,cityGL} from './city-impact.js';
+import {R,terrain,elevation} from './terrain.js';
 import {city} from './architecture.js';
 import {glsl,uniforms,passVertex,shader,mesh,clamp,ease,mix} from './common.js';
 
@@ -54,9 +55,11 @@ void main(){
 export class Approach {
   constructor(common){
     this.common=common;
+    this.impacts=new CityImpacts(common);
     this.local={...common,...uniforms({eye:new T.Vector3(),terrainMix:0,seaZ:0,growth:1,cityPower:1,
       lightMap:null,sunMatrix:new T.Matrix4(),shadowReady:0,
       frame:new T.Matrix4(),invP:new T.Matrix4(),strength:0})};
+    this.local.cityMask={value:this.impacts.damage.texture};
     this.clouds=new T.Scene();
     const cover=shader(this.local,cloudShader,{transparent:true,depthTest:false,depthWrite:false},passVertex);
     mesh(this.clouds,new T.PlaneGeometry(2,2),cover).frustumCulled=false;
@@ -69,12 +72,13 @@ export class Approach {
     if(this.map)return;
     this.map=terrain(this.ground,this.local);
     this.city=city(this.town,this.local);
+    this.impacts.buildDebris(this.local,elevation);
     this.depth=new T.WebGLRenderTarget(2048,2048,{
       minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthBuffer:true,
       depthTexture:new T.DepthTexture(2048,2048,T.UnsignedIntType)
     });
     this.local.lightMap.value=this.depth.depthTexture;
-    this.depthMaterial=shader(this.local,'void main(){gl_FragColor=vec4(1.);}',{colorWrite:false},this.city.vertex);
+    this.depthMaterial=shader(this.local,cityGL+'varying vec3 loc; void main(){if(impactAt(loc.xy).r>.89)discard;gl_FragColor=vec4(1.);}',{colorWrite:false},this.city.vertex);
   }
   shadows(renderer){
     const v=this.local,cam=this.shadowCam;
@@ -128,6 +132,7 @@ export class Approach {
       renderer.clearDepth();
       renderer.render(this.ground,this.cam);
       renderer.render(this.town,this.cam);
+      renderer.render(this.impacts.scene,this.cam);
     }
     if(v.strength.value>.001)renderer.render(this.clouds,this.cam);
   }

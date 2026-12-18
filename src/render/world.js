@@ -78,7 +78,7 @@ class Universe {
       this.panX=clamp(this.panX-px,-.0025,.0025);
       this.panY=clamp(this.panY+py,-.0025,.0025);
     }else{
-      this.azimuth+=dx*(this.zoom>=.81?-.006:.006);
+      this.azimuth+=dx*.006;
       this.pitch=clamp(this.pitch-dy*.0034,-1.02,.19);
     }
   }
@@ -97,6 +97,12 @@ class Universe {
     const hit=this.ray.intersectObject(this.planet.body,false)[0];
     return hit?this.planet.surface.worldToLocal(hit.point).normalize():null;
   }
+  cityStrike(x,y,w,h){
+    const a=this.approach;
+    if(!a.map||this.zoom<.81||this.target!==HOME)return;
+    const point=a.impacts.pickPass.pick(this.renderer,a,x/w,y/h);
+    a.impacts.launch(point,a.cam,a.local.seaZ.value);
+  }
   reset(mode,instant=false){
     const menu=mode==='menu';
     this.goal=menu?.349:.34;
@@ -105,6 +111,7 @@ class Universe {
     this.zoom=this.goal;
     this.muX=0;this.muY=0;
     this.showers.reset(mode==='explore');
+    if(mode!=='explore')this.approach.impacts.restore([]);
     this.solarAngle=0;this.sunGoal=0;
     this.dragX=this.dragY=0;
     if(instant){
@@ -208,6 +215,11 @@ class Universe {
     this.seedDisc(this.look,z);
     const local=this.target===HOME&&this.swap===1&&z>.19&&z<.524&&solidity>.96&&this.look>.77;
     this.showers.tick(dt,local,mode!=='end'&&!v.skipShowers&&motion,v.onSound);
+    this.approach.impacts.tick(dt,()=>{
+      this.approach.shadowValid=false;
+      this.showers.revision++;
+      v.onSound?.('crater');
+    });
     if(this.reliefRevision!==this.showers.revision){
       this.showers.map.deform(p.body.geometry);
       this.reliefRevision=this.showers.revision;

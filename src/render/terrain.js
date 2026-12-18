@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {cityGL} from './city-impact.js';
 import {reliefGL,localRelief} from './impact-map.js';
 import {glsl,clamp,ease,mix,attrs,mesh,shader,alpha} from './common.js';
 
@@ -36,7 +37,7 @@ export function elevation(x,y){
   return mix(high+bend,blocks,urban);
 }
 
-export const air=reliefGL+`
+export const air=reliefGL+cityGL+`
 uniform mat3 objectLight;
 uniform vec4 scars[10];
 uniform float widths[10];
@@ -96,11 +97,11 @@ vec3 lightAt(vec3 n,vec3 v){
   return (.68+.32*sky)*fill+sun*diffuse*shadowAt(v,n);
 }
 `;
-const groundVertex=localRelief+`
+const groundVertex=localRelief+cityGL+`
 varying vec3 loc,norm;
 void main(){
   loc=position;
-  loc.z+=displacement(loc);
+  loc.z+=displacement(loc)+pitAt(impactAt(loc.xy));
   norm=normal;
   gl_Position=projectionMatrix*modelViewMatrix*vec4(loc,1.);
 }
@@ -130,6 +131,10 @@ void main(){
   col*=.5+.46*detailA+.46*gravel;
   col*=mix(.92,1.,smoothstep(0.,62.,loc.z));
   col*=lightAt(n,loc);
+  vec3 blast=impactAt(loc.xy);
+  vec3 rubble=mix(vec3(.033,.023,.017),vec3(.245,.173,.121),gravel)*(.38+lightAt(f,loc));
+  col=mix(col,rubble,smoothstep(.05,.82,blast.r+.24*(moss-.5))*step(.001,blast.r));
+  col+=vec3(.28,.168,.09)*blast.b*(.35+gravel);
   float heat=(1.-smoothstep(1.,2.,age));
   col+=vec3(1.2,.23,.034)*exp(-49.*abs(detailA-.51))*heat;
   gl_FragColor=vec4(fogAt(col,loc),terrainMix*(1.-smoothstep(25200.,34200.,l)));

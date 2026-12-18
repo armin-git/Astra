@@ -332,11 +332,11 @@ function action(a){
       stopTour();
       tool=tool==='rotate'?'impact':'rotate';
       if(tool==='impact'){
-        if(universe?.target!==3||universe?.zoom>.53||universe?.zoom<.19){
+        if(universe?.target!==3||(universe?.zoom>.53&&universe?.zoom<.81)||universe?.zoom<.19){
           universe?.focus(3);universe?.navigate(.34);
         }
         if(worldStage<1)worldStage=1;
-        toast('Click anywhere on Astra to send a meteor there.',4);
+        toast(universe?.zoom>=.81?'Click a building or street to strike it.':'Click anywhere on Astra to send a meteor there.',4);
       }
       explorerHUD();return;
     case 'collapse':
@@ -477,7 +477,8 @@ function saveForge(){
   if(mode!=='explore'||!universe||touring)return;
   const {showers,yaw,tilt,sunGoal}=universe;
   const state={seed:run.seed,genes:run.genes,origin:unlocked?.seed??null,
-    water,bio,worldStage,autoSpin,yaw,tilt,sunGoal,damage:showers.snapshot()};
+    water,bio,worldStage,autoSpin,yaw,tilt,sunGoal,damage:showers.snapshot(),
+    cityHits:universe.approach?.impacts.damage.hits};
   try{
     localStorage.setItem('astra.v1.forge',JSON.stringify(state));
     savedRevision=showers.revision;
@@ -501,6 +502,7 @@ function explore(){
     autoSpin=!!s.autoSpin;
     universe.yaw=s.yaw;universe.tilt=s.tilt;universe.sunGoal=universe.solarAngle=s.sunGoal;
     universe.showers.restore(s.damage);
+    universe.approach?.impacts.restore(s.cityHits);
   }
   saveForge();explorerHUD();
   if(!meteorTried)toast('Drag to rotate. Click Astra to launch a meteor.',6);
@@ -531,7 +533,7 @@ function fly(i){
   if(!universe)return;
   if(i===0)forgeOpen=false;
   if(i>=2){
-    if(i===3)universe.azimuth=0;
+    if(i===3){universe.azimuth=0;toast('Click a building or street to strike it. Drag to look around.',4)}
     if(W<1040)forgeOpen=false;
     universe.focus(3);
   }
@@ -602,7 +604,7 @@ function explorerHUD(){
     <div class="forge-bottom">
       <div class="powers">
         <button class="pill ${tool==='impact'?'active':!meteorTried?'meteor-guide':''}" data-a="impact"
-          aria-pressed="${tool==='impact'}" title="Return to Astra’s orbit. Drag to rotate or click to launch a meteor.">
+          aria-pressed="${tool==='impact'}" title="Click the planet or a city block to launch a meteor.">
           ${icon('bolt')}Meteor
         </button>
         ${round('sun','Change light','sun')}
@@ -636,10 +638,13 @@ function updateForge(){
   for(const [i,el] of [...$('hud').querySelectorAll('.stop')].entries()){
     el.classList.toggle('active',nearest===i);
   }
-  const hint=touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&z<=.56?'Drag to rotate · Click to strike':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
+  const hint=touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Drag to rotate · Click to strike':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
   if($('exploreHint').textContent!==hint)$('exploreHint').textContent=hint;
 }
 function strike(x,y){
+  if(universe?.target===3&&universe.zoom>=.81){
+    universe.cityStrike(x,y,W,H);Sound.fx('pass');return;
+  }
   if(!universe||universe.target!==3||worldStage<.7||universe.zoom>.56)return toast('Select Astra in orbit first');
   const n=universe.aim(x,y,W,H);
   if(!n)return toast('Aim at the planet surface');
@@ -709,7 +714,7 @@ field.addEventListener('pointerdown',e=>{
   }
   held={id:e.pointerId,x:e.clientX,y:e.clientY,right:e.button===2};
   if(mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
-    universe.zoom>=.15&&universe.zoom<=.56&&worldStage>=.7){
+    universe.zoom>=.15&&(universe.zoom<=.56||universe.zoom>=.81)&&worldStage>=.7){
     held.canStrike=true;
     held.threshold=e.pointerType==='touch'?10:5;
   }
@@ -1126,7 +1131,7 @@ function drawWorld(dt){
   if(view&&collapse>=0){
     const prev=collapse;collapse+=dt;
     if(prev<2.5&&collapse>=2.5){
-      run.seed=rand(1,50);universe?.showers.reset();Sound.fx('chime');
+      run.seed=rand(1,50);universe?.showers.reset();universe?.approach?.impacts.restore([]);Sound.fx('chime');
       shock({x:camera.x*W,y:camera.y*H},S*.72,'#cbecff',1.5);
       scatter({x:camera.x*W,y:camera.y*H},'#ffe3c4',255,S,1.7);
     }
