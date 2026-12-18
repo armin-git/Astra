@@ -46,7 +46,7 @@ class Universe {
     this.planet.root.add(horizon);
     const surfaceUniforms=this.planet.body.material.uniforms;
     surfaceUniforms.relief={value:this.showers.map.texture};
-    for(const key of ['scars','widths','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
+    for(const key of ['scarRows','scarCount','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
     this.ray=new T.Raycaster();
     this.pointer=new T.Vector2();
     this.proj=new T.Vector3();

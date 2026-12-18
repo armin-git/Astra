@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {reliefGL,tideGL} from './impact-map.js';
+import {reliefGL,tideGL,impactRowsGL,impactRows,reserveRows} from './impact-map.js';
 import {glsl,shader,mesh,basicVertex,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,sparkFrag} from './common.js';
 
 const weather=`
@@ -36,13 +36,14 @@ void main(){
 const impactsGL=reliefGL+tideGL+`
 vec3 applyScars(vec3 c,vec3 q,float detailNoise){
   c*=1.-archivedDamage(q)*(.82-.2*detailNoise);
-  for(int i=0;i<10;i++){
-    vec4 hit=scars[i];
+  for(int i=0;i<scarCount;i++){
+    vec4 hit=scarAt(i);
     if(hit.w<0.)break;
-    float d=distance(q,hit.xyz)/widths[i]+.42*(detailNoise-.5);
+    float d=distance(q,hit.xyz)/widthAt(i)+.42*(detailNoise-.5);
     float wall=exp(-16.*abs(d-1.));
     float hole=(1.-smoothstep(.76,1.06,d))*smoothstep(0.,.25,hit.w);
     if(d>2.6)continue;
+    vec3 before=c;
     float heat=exp(-hit.w*.045);
     float cracks=exp(-abs(detailNoise-.51)*36.)*(1.-smoothstep(.95,2.15,d));
     c*=1.-.48*(1.-smoothstep(.95,1.95,d))*smoothstep(0.,1.,hit.w);
@@ -57,6 +58,7 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
     }
     c+=vec3(1.37,.33,.056)*(wall*1.81*heat+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.);
     c+=vec3(1.,.7,.31)*exp(-d*2.3-3.*hit.w)*7.;
+    c=mix(before,c,cooling(hit.w));
   }
   return c;
 }
@@ -104,11 +106,11 @@ void main(){
   float swell=0.,foam=0.;
   float ocean=(1.-land)*(1.-molten)*(1.-snow);
   if(ocean>0.){
-    for(int i=0;i<10;i++){
-      vec4 hit=scars[i];
+    for(int i=0;i<scarCount;i++){
+      vec4 hit=scarAt(i);
       float seconds=hit.w;
       if(seconds<0.||seconds>14.)break;
-      float arc=(.42+1.8*widths[i])*(1.-exp(-.175*seconds));
+      float arc=(.42+1.8*widthAt(i))*(1.-exp(-.175*seconds));
       float x=(distance(q,hit.xyz)-2.*sin(.5*arc))/(.016+.0014*seconds);
       if(x>3.||x< -12.)continue;
       float power=smoothstep(.05,.7,seconds)*(1.-smoothstep(4.,14.,seconds));
@@ -191,11 +193,10 @@ void main(){
   }
   gl_FragColor=vec4(color,1.);
 }`;
-const cloudFrag=glsl+vary+weather+`
+const cloudFrag=glsl+vary+weather+impactRowsGL+`
 uniform mat3 objectLight;
 uniform float cloudFade;
-uniform vec4 scars[10];
-uniform float widths[10];
+
 void main(){
   vec3 n=normalize(vN),q=normalize(vP),view=normalize(cameraPosition-vWorld);
   vec3 sun=objectLight*lightDir;
@@ -203,11 +204,11 @@ void main(){
   // invariant around the impact axis, even at a pole or the UV seam.
   float compression=0.,wake=0.,warmth=0.;
   vec3 shift=vec3(0.);
-  for(int i=0;i<10;i++){
-    vec4 hit=scars[i];
+  for(int i=0;i<scarCount;i++){
+    vec4 hit=scarAt(i);
     float t=hit.w;
     if(t<0.||t>=10.)break;
-    float theta=(.58+2.85*widths[i])*(1.-exp(-.43*t));
+    float theta=(.58+2.85*widthAt(i))*(1.-exp(-.43*t));
     float delta=distance(q,hit.xyz)-2.*sin(.5*theta);
     float width=.012+.005*t;
     float x=delta/width;
@@ -335,7 +336,7 @@ export function planet(scene,common){
   const local={...common,...uniforms({
     centerWorld:new T.Vector3(),objectLight:new T.Matrix3(),
     ringNormal:new T.Vector3(),cloudFade:1,atmosphere:1,sphereSize:1,hero:0,
-    scars:Array.from({length:10},()=>new T.Vector4(0,0,0,-1)),widths:new Float32Array(10)
+    scarRows:impactRows(),scarCount:0
   })};
   const body=mesh(surface,bodyGeo,shader(local,landFrag,{},basinVertex));
   const clouds=mesh(surface,new T.SphereGeometry(1,192,128),shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
@@ -354,11 +355,13 @@ export function planet(scene,common){
       local.cloudFade.value=1.-ease(.59,.68,v.zoom);
       clouds.visible=local.cloudFade.value>.001&&v.age>.9;
       ringed.tick((1.-ease(.47,.59,v.zoom))*v.rings*ease(0.,.84,v.age));
-      v.scars.slice(0,10).forEach((s,i)=>{
-        local.scars.value[i].set(s.n.x,s.n.y,s.n.z,s.t);
-        local.widths.value[i]=s.radius;
+      local.scarCount.value=v.scars.length;
+      const rows=reserveRows(local.scarRows,v.scars.length);
+      v.scars.forEach((s,i)=>{
+        s.n.toArray(rows,i*8);
+        rows[i*8+3]=s.t;
+        rows[i*8+4]=s.radius;
       });
-      for(let i=v.scars.length;i<10;i++)local.scars.value[i].w=-1;
     }
   };
 }

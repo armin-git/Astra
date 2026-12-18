@@ -91,20 +91,39 @@ float displacement(vec3 p){
   return reliefHeight(normalize(objectLight*(vec3(p.xy,200000.))))*.28;
 }`;
 
-// Signed wave phase. The oldest basins stay full even after leaving the live list.
-export const tideGL=`
-uniform vec4 scars[10];
-uniform float widths[10];
+// Keep the cooling layer until even the widest flood front has settled.
+export const coolingSeconds=150;
+export function impactRows(rows=16){
+  const texture=new T.DataTexture(new Float32Array(rows*8),2,rows,T.RGBAFormat,T.FloatType);
+  texture.needsUpdate=true;
+  return texture;
+}
+export function reserveRows(uniform,count){
+  if(uniform.value.image.height<count){
+    uniform.value.dispose();
+    uniform.value=impactRows(2**Math.ceil(Math.log2(count)));
+  }
+  uniform.value.needsUpdate=true;
+  return uniform.value.image.data;
+}
+export const impactRowsGL=`
+uniform highp sampler2D scarRows;
+uniform int scarCount;
+vec4 scarAt(int i){return texelFetch(scarRows,ivec2(0,i),0);}
+float widthAt(int i){return texelFetch(scarRows,ivec2(1,i),0).x;}
+float cooling(float seconds){return 1.-smoothstep(22.,${coolingSeconds}.0,seconds);}
+`;
+export const tideGL=impactRowsGL+`
 float floodPhase(float d,float seconds,float radius){
   float travel=48.+min(45.,radius*108.);
   return (seconds-12.)/travel-(1.-clamp(d,0.,1.));
 }
 float basinPhase(vec3 q){
-  for(int i=0;i<10;i++){
-    vec4 hit=scars[i];
-    if(hit.w<0.||hit.w>125.)break;
-    float d=distance(q,hit.xyz)/widths[i];
-    if(d<1.08)return floodPhase(d,hit.w,widths[i]);
+  for(int i=0;i<scarCount;i++){
+    vec4 hit=scarAt(i);
+    float radius=widthAt(i);
+    float d=distance(q,hit.xyz)/radius;
+    if(d<1.08)return floodPhase(d,hit.w,radius);
   }
   return 2.;
 }`;

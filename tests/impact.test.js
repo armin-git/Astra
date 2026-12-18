@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {ImpactMap} from '../src/render/impact-map.js';
+import {ImpactMap,coolingSeconds} from '../src/render/impact-map.js';
+import {planet} from '../src/render/planet.js';
 import {Showers} from '../src/render/meteors.js';
 
 const center=new T.Vector3(0,0,1);
@@ -73,17 +74,19 @@ test('Orbit, terrain transition, tour reset and reload preserve more than ten si
   const h=s.map.height(center);
   const before=s.revision;
   for(let i=0;i<14;i++)strike(s,new T.Vector3(Math.cos(i),Math.sin(i),0));
-  assert.equal(s.scars.length,10);
+  assert.ok(s.scars.length>0);
   // Allow queued strikes to land before measuring the age of the newest crater.
   for(let i=0;i<30&&s.pending.length;i++)s.tick(1.2,false,false);
   assert.equal(s.pending.length,0);
   assert.equal(s.revision-before,14);
+  assert.equal(s.scars.length,15);
   s.tick(20,false,false);
   s.reset(true);
   s.tick(.3,true,false);
   const data=JSON.parse(JSON.stringify(s.snapshot()));
   const restored=world();
   restored.restore(data);
+  assert.equal(restored.scars.length,15);
   assert.deepEqual(restored.map.data,s.map.data);
   assert.equal(restored.map.height(center),h);
   assert.ok(restored.lastImpact.distanceTo(s.lastImpact)<1e-6);
@@ -91,6 +94,29 @@ test('Orbit, terrain transition, tour reset and reload preserve more than ten si
   restored.reset();
   assert.equal(restored.map.height(center),0);
   assert.equal(restored.lastImpact,null);
+});
+
+test('rendering and restoring 24 fresh craters keeps the oldest until cooling finishes',()=>{
+  const s=world(),now=Date.now();
+  const hits=Array.from({length:24},(_,i)=>({
+    point:[Math.cos(i),0,Math.sin(i)],radius:.1786,manual:true,at:now-i*1000
+  }));
+  s.restore({hits});
+  const body=planet(new T.Scene(),{});
+  const u=body.body.material.uniforms;
+  const draw=()=>body.tick({scars:s.scars,zoom:.34,age:4,rings:1,hero:0});
+  draw();
+  assert.equal(u.scarCount.value,24);
+  assert.ok(u.scarRows.value.image.height>=24);
+  assert.ok(Math.abs(u.scarRows.value.image.data[23*8]-hits[23].point[0])<1e-6);
+  const frozen=s.map.data.slice();
+  s.tick(coolingSeconds-s.scars.at(-1).t-.25,false,false);
+  draw();
+  assert.equal(u.scarCount.value,24);
+  s.tick(.5,false,false);
+  draw();
+  assert.equal(u.scarCount.value,23);
+  assert.deepEqual(s.map.data,frozen);
 });
 
 test('Relief wraps across longitude seam and supports both poles',()=>{

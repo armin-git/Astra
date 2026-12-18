@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {ImpactMap} from './impact-map.js';
+import {ImpactMap,coolingSeconds} from './impact-map.js';
 import {ejectaField} from './ejecta.js';
 import {EscapeStreams} from './escape.js';
 import {group,mesh,glow,points,glsl,vary,add,shader,uniforms,rng,sparkFrag,TAU,clamp,ease,mix} from './common.js';
@@ -231,14 +231,15 @@ export class Showers {
     if(Array.isArray(data?.last)&&data.last.length===3&&data.last.every(Number.isFinite))
       this.lastImpact=new T.Vector3().fromArray(data.last).normalize();
     if(!Array.isArray(data?.hits))return;
-    for(const s of data.hits.slice(0,10)){
+    for(const s of data.hits){
       if(!Array.isArray(s?.point)||s.point.length!==3||!s.point.every(Number.isFinite)||
          !Number.isFinite(s.at)||!Number.isFinite(s.radius)||s.radius<=0||s.radius>1)continue;
       const n=new T.Vector3().fromArray(s.point);
       if(n.lengthSq()<.5)continue;
-      this.scars.push({n:n.normalize(),radius:s.radius,manual:!!s.manual,t:Math.max(0,(Date.now()-s.at)/1000)});
+      const scar={n:n.normalize(),radius:s.radius,manual:!!s.manual,t:Math.max(0,(Date.now()-s.at)/1000)};
+      if(scar.t<coolingSeconds)this.scars.push(scar);
       if(s.manual&&!this.lastImpact)this.lastImpact=n.clone();
-      if(data.version!==2)this.map.stamp(this.scars.at(-1));
+      if(data.version!==2)this.map.stamp(scar);
     }
   }
   reset(keep=false){
@@ -298,6 +299,7 @@ export class Showers {
     this.escape.tick(dt);
     while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
     for(const scar of this.scars)scar.t+=dt;
+    while(this.scars.length&&this.scars.at(-1).t>=coolingSeconds)this.scars.pop();
     if(inOrbit&&auto&&dt>0&&(this.delay-=dt)<=0){
       // Preserve the former three-event cadence, replacing every second hit with a flyby.
       const phase=this.turn++%3;
@@ -328,7 +330,6 @@ export class Showers {
           this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:after,manual:s.manual});
           this.map.stamp(this.scars[0]);
           if(s.manual)this.lastImpact=s.q.clone();
-          if(this.scars.length>10)this.scars.pop();
           this.revision++;
           s.hit.position.copy(s.q);
           s.hit.quaternion.setFromUnitVectors(Z,s.q);

@@ -61,12 +61,12 @@ float shadowAt(vec3 v,vec3 n){
 vec3 fogAt(vec3 col,vec3 v){
   vec3 q=normalize(objectLight*(v+vec3(0.,0.,200000.)));
   float ash=archivedDamage(q),heat=0.;
-  for(int i=0;i<10;i++){
-    if(scars[i].w<0.)break;
-    float d=distance(q,scars[i].xyz)/widths[i];
-    float zone=1.-smoothstep(.77,1.12,d);
+  for(int i=0;i<scarCount;i++){
+    vec4 hit=scarAt(i);
+    float d=distance(q,hit.xyz)/widthAt(i);
+    float zone=(1.-smoothstep(.77,1.12,d))*cooling(hit.w);
     ash=max(ash,zone);
-    heat=max(heat,zone*exp(-scars[i].w*.045));
+    heat=max(heat,zone*exp(-hit.w*.045));
   }
   if(ash>.001){
     float charred=fbm4(v*.029);
@@ -147,14 +147,15 @@ void main(){
 }`;
 const seaFrag=glsl+air+`
 varying vec3 loc;
-uniform vec4 cityTides[10];
+uniform highp sampler2D cityTides;
+uniform int cityTideCount;
 void main(){
   vec2 q=loc.xy;
   vec3 globe=normalize(objectLight*vec3(q,200000.));
   float phase=reliefHeight(globe)<-.5?basinPhase(globe):2.;
   if(impactAt(q).g>.002){
-    for(int i=0;i<10;i++){
-      vec4 hit=cityTides[i];
+    for(int i=0;i<cityTideCount;i++){
+      vec4 hit=texelFetch(cityTides,ivec2(0,i),0);
       if(hit.w<0.)break;
       float d=distance(q,hit.xy)/hit.z;
       if(d<1.){phase=min(phase,floodPhase(d,hit.w,hit.z*.001));break;}
