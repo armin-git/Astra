@@ -100,8 +100,8 @@ void main(){
   vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t)-.21*t*t)-vec3(0.,0.,1.);
   float grit=nv(position*3.7+a*61.);
   vec3 v=position*(.47+a)*(.0018+.0058*pow(a.z,3.))*strength*(.56+.86*grit);
-  v.xy=rot(angle+elapsed*(2.+a.x*7.))*v.xy;
-  v.yz=rot(angle-elapsed*3.)*v.yz;
+  v.xy=rot(angle+elapsed*(a.x-.5)*4.)*v.xy;
+  v.yz=rot(angle+elapsed*(a.y-.5)*3.)*v.yz;
   vec3 normalW=normalize(mat3(modelMatrix)*v);
   rockColor=vec3(.058,.046,.041)+vec3(.4,.31,.24)*sat(dot(normalW,lightDir));
   rockColor+=vec3(2.2,.48,.032)*exp(-t*2.7)*(a.y+1.3*smoothstep(.44,.65,grit));

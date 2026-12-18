@@ -30,15 +30,16 @@ void main(){
   }
   // Jets share a bearing but split and fan out as the curtain cools.
   float jet=floor(r.x*37.);
-  float az=jet*2.39996+salt*.0001+(r.y-.5)*(.024+.53*k.z*k.z)+.07*sin(jet+birth);
+  float az=jet*2.39996+salt*.0001+.31*sin(13.*jet+salt)+(r.y-.5)*(.04+.53*k.z*k.z);
   vec2 axis=vec2(cos(az),sin(az));
   float energy=(1.-.65*birth/span)*(.62+.38*sin(jet*17.));
   float arc=4.*t*(1.-t);
   float reach=(.19+1.85*k.y)*energy;
   float loft=(.09+1.21*k.x*k.x)*energy;
-  float twist=az+elapsed*(2.+6.*r.z);
-  slant=vec2(cos(twist),sin(twist));
-  vec2 path=axis*(.05+reach*t)+slant*(.023*arc*k.z);
+  // Launch bearing stays fixed. Only the shard silhouette can tumble.
+  float roll=6.283185*r.y+(elapsed-birth)*(k.y-.5)*3.;
+  slant=vec2(cos(roll),sin(roll));
+  vec2 path=axis*(.05*k.y+reach*t);
   #ifdef CITY
     // Solve the parabola for the chosen apex and a buried endpoint.
     float rise=sqrt(loft);

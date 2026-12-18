@@ -316,7 +316,7 @@ export class CityImpacts{
         const f=Math.min(1,t/(.8+p.h));
         const rise=Math.sqrt(p.h),vertical=rise-f*(rise+Math.sqrt(p.h+s.u.fallDepth.value));
         obj.position.set(p.x*p.dist*f,p.y*p.dist*f,p.h-vertical*vertical);
-        obj.rotation.set(t*6+i,t*4+i*.53,i);
+        obj.rotation.set(i+t*2*p.x,i*.53+t*1.5*p.y,i);
         obj.scale.copy(p.scale);
         obj.updateMatrix();s.rock.setMatrixAt(i,obj.matrix);
       });
