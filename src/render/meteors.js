@@ -78,12 +78,12 @@ void main(){
   float life=1.6+extra.x*7.8,t=min(1.,ageSec/life);
   vec2 xy=(position.xy*.16+drift*.044)*min(ageSec,life)*strength;
   float h=(.014+.017*position.z)*life*life*t*(1.-t)*strength;
-  vec3 p=normalize(vec3(xy,1.))*(1.031+h)-vec3(0.,0.,1.);
+  vec3 p=normalize(vec3(xy,1.))*(1.031+h-.15*t*t)-vec3(0.,0.,1.);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(res.y*strength*(.004+.017*pow(extra.y,2.))*(1.-t*.3)/max(.15,-mv.z),1.,14.);
   vec3 c=mix(vec3(2.5,.42,.035),vec3(2.3,1.22,.36),extra.z);
-  tint=vec4(mix(c,vec3(.95,.105,.009),t*t),smoothstep(0.,.08,ageSec)*(1.-smoothstep(.79,1.,t)));
+  tint=vec4(mix(c,vec3(.12,.053,.024),smoothstep(.18,.94,t)),step(.0001,ageSec));
 }`;
 const shards=glsl+`
 uniform float elapsed,strength;
@@ -96,7 +96,7 @@ void main(){
   float t=sat((elapsed-.45*a.z)/life);
   float angle=id*2.4;
   vec2 xy=(vec2(cos(angle),sin(angle))*(.28+1.04*a.y)+drift*.44)*t;
-  vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t))-vec3(0.,0.,1.);
+  vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t)-.21*t*t)-vec3(0.,0.,1.);
   float grit=nv(position*3.7+a*61.);
   vec3 v=position*(.47+a)*(.0018+.0058*pow(a.z,3.))*strength*(.56+.86*grit);
   v.xy=rot(angle+elapsed*(2.+a.x*7.))*v.xy;
@@ -104,7 +104,7 @@ void main(){
   vec3 normalW=normalize(mat3(modelMatrix)*v);
   rockColor=vec3(.058,.046,.041)+vec3(.4,.31,.24)*sat(dot(normalW,lightDir));
   rockColor+=vec3(2.2,.48,.032)*exp(-t*2.7)*(a.y+1.3*smoothstep(.44,.65,grit));
-  gl_Position=projectionMatrix*modelViewMatrix*vec4(center+v*smoothstep(0.,.02,t)*(1.-smoothstep(.86,1.,t)),1.);
+  gl_Position=projectionMatrix*modelViewMatrix*vec4(center+v*smoothstep(0.,.02,t),1.);
 }`;
 // A low rolling curtain follows the globe. Hotter material rises downrange.
 const plumeVertex=`
@@ -240,12 +240,18 @@ export class Showers {
     }
   }
   reset(keep=false){
+    this.pending=[];
     if(!keep){this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++}
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
     this.turn=0;this.cursor=0;this.delay=1.35;
   }
   launch(q=null,manual=false,scale=1){
-    const s=this.slots.find(slot=>!slot.active)??this.slots.reduce((a,b)=>a.time>b.time?a:b),u=s.u;
+    const s=this.slots.find(slot=>!slot.active);
+    if(!s){
+      if(manual)this.pending.push([q?.clone(),manual,scale]);
+      return;
+    }
+    const u=s.u;
     const r=this.rnd,sign=r()>.5?1:-1;
     const size=manual?.047*scale:q?.025+r()*.009:.009+r()*.015;
     const ice=!q&&r()>.32;
@@ -285,6 +291,7 @@ export class Showers {
     return this.launch(n);
   }
   tick(dt,visible,auto,sound){
+    while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
     for(const scar of this.scars)scar.t+=dt;
     if(visible&&auto&&dt>0&&(this.delay-=dt)<=0){
       const hit=this.turn++%3!==1;
@@ -311,7 +318,7 @@ export class Showers {
         if(!s.landed){
           s.landed=true;
           // Reserve the impact history for player strikes during ambient showers.
-          this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:0,manual:s.manual});
+          this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:after,manual:s.manual});
           this.map.stamp(this.scars[0]);
           if(s.manual)this.lastImpact=s.q.clone();
           if(this.scars.length>10)this.scars.pop();

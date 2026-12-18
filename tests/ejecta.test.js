@@ -2,6 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Group} from 'three';
 import {ejectaField} from '../src/render/ejecta.js';
+import {Showers} from '../src/render/meteors.js';
+import {Vector3} from 'three';
+
+test('rapid fire never replaces airborne debris with a new strike',()=>{
+  const swarm=new Showers(new Group(),new Group(),{},[]);
+  const n=new Vector3(0,0,1);
+  for(const slot of swarm.slots)swarm.launch(n,true);
+  swarm.tick(2,true,false);
+  swarm.launch(new Vector3(1,0,0),true);
+  assert.ok(swarm.slots.every(s=>s.dust.cloud.visible&&s.q.equals(n)));
+  assert.equal(swarm.pending.length,1);
+  swarm.tick(12,true,false);
+  swarm.tick(1.2,true,false);
+  assert.equal(swarm.pending.length,0);
+  assert.equal(swarm.lastImpact.x,1);
+});
 
 for(const city of [true,false])test((city?'City':'Orbit')+' emits 999 extra batches and retires them',()=>{
   const field=ejectaField(new Group(),{},city);

@@ -150,21 +150,21 @@ void main(){
 }`;
 const sprayVertex=`
 attribute vec3 velocity;
-uniform float elapsed,waterHit;
+uniform float elapsed,waterHit,fallDepth;
 varying vec4 tint;
 void main(){
   float t=max(0.,elapsed-position.y*.31);
   vec3 p=velocity*t;
-  p.z-=.54*t*t;
+  p.z-=(.54+fallDepth/16.)*t*t;
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp((2.+position.x*5.)*450./max(1.,-mv.z),1.,11.);
-  tint=vec4(mix(vec3(2.6,.74,.08),vec3(.48,.78,1.),waterHit),
-            (1.-smoothstep(.3,2.7,t))*smoothstep(-.22,0.,p.z));
+  vec3 hot=mix(vec3(2.6,.74,.08),vec3(.48,.78,1.),waterHit);
+  tint=vec4(mix(hot,vec3(.16,.08,.04),smoothstep(.3,3.,t)),step(.0001,t));
 }`;
 
 function eventSlot(scene,common){
-  const u={...common,...uniforms({elapsed:0,waterHit:0})};
+  const u={...common,...uniforms({elapsed:0,waterHit:0,fallDepth:1})};
   const root=new T.Group();scene.add(root);root.visible=false;
   const plume=mesh(root,new T.SphereGeometry(1,26,16),
     shader(u,plumeFrag,alpha,plumeVertex),11);
@@ -212,6 +212,7 @@ export class CityImpacts{
   constructor(common){
     this.damage=new CityDamage();
     this.scene=new T.Scene();this.slots=[];this.common=common;
+    this.pending=[];
     this.pickPass=new CityPicker();
     this.obj=new T.Object3D();
   }
@@ -249,6 +250,7 @@ export class CityImpacts{
     if(this.debris.instanceColor)this.debris.instanceColor.needsUpdate=true;
   }
   restore(hits){
+    this.pending.length=0;
     this.damage.restore(hits);
     this.rebuild();
     for(const s of this.slots)s.root.visible=false;
@@ -259,9 +261,14 @@ export class CityImpacts{
       s=eventSlot(this.scene,this.common);
       this.slots.push(s);
     }
-    if(!s)s=this.slots.reduce((a,b)=>a.time>b.time?a:b);
-    if(s.root.visible&&!s.landed)this.land(s);
+    if(!s){
+      this.pending.push([point.clone(),{position:cam.position.clone(),quaternion:cam.quaternion.clone()},sea,scale]);
+      return;
+    }
     const radius=T.MathUtils.clamp(cam.position.distanceTo(point)*.076,34,420)*scale;
+    // Include roof height, the river bed, both damage layers and horizon curvature.
+    const far=Math.hypot(point.x,point.y)+7*radius;
+    s.u.fallDepth.value=Math.max(.1,(point.z+145+far*far/400000)/radius);
     s.scale=scale;
     s.dust.reset();
     s.root.position.copy(point);s.root.scale.setScalar(radius);
@@ -279,6 +286,7 @@ export class CityImpacts{
     this.rebuild();
   }
   tick(dt,onLand){
+    while(this.pending.length&&this.slots.some(s=>!s.root.visible))this.launch(...this.pending.shift());
     for(const s of this.slots){
       if(!s.root.visible)continue;
       s.time+=dt;
@@ -293,7 +301,7 @@ export class CityImpacts{
     s.dust.update(t);
     s.stone.visible=s.halo.visible=s.tail.visible=t<0;
     s.plume.visible=s.flash.visible=t>=0;
-    s.sparks.visible=t>=0&&t<3;
+    s.sparks.visible=t>=0&&t<4.4;
     s.rock.visible=t>=0&&t<3.2&&!s.u.waterHit.value;
     if(t<0){
       s.stone.position.copy(s.dir).multiplyScalar(-t*10);
@@ -305,8 +313,9 @@ export class CityImpacts{
     if(s.rock.visible){
       const obj=this.obj;
       s.pieces.forEach((p,i)=>{
-        const f=t/(.8+p.h);
-        obj.position.set(p.x*p.dist*f,p.y*p.dist*f,p.h*4*f*(1-f));
+        const f=Math.min(1,t/(.8+p.h));
+        const rise=Math.sqrt(p.h),vertical=rise-f*(rise+Math.sqrt(p.h+s.u.fallDepth.value));
+        obj.position.set(p.x*p.dist*f,p.y*p.dist*f,p.h-vertical*vertical);
         obj.rotation.set(t*6+i,t*4+i*.53,i);
         obj.scale.copy(p.scale);
         obj.updateMatrix();s.rock.setMatrixAt(i,obj.matrix);

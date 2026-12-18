@@ -7,7 +7,7 @@ const batches=999;
 const vertex=`
 uniform float elapsed,firstBatch,span,flight,salt;
 #ifdef CITY
-uniform float waterHit;
+uniform float waterHit,fallDepth;
 #else
 uniform float strength;
 uniform vec2 drift;
@@ -40,11 +40,16 @@ void main(){
   slant=vec2(cos(twist),sin(twist));
   vec2 path=axis*(.05+reach*t)+slant*(.023*arc*k.z);
   #ifdef CITY
-    vec3 p=vec3(path,loft*arc);
+    // Solve the parabola for the chosen apex and a buried endpoint.
+    float rise=sqrt(loft);
+    float vertical=rise-t*(rise+sqrt(loft+fallDepth));
+    vec3 p=vec3(path,loft-vertical*vertical);
     float water=waterHit;
   #else
     vec2 spread=(path*.58+drift*t*.15)*strength;
-    vec3 p=normalize(vec3(spread,1.))*(1.004+.39*loft*arc*strength)-vec3(0.,0.,1.);
+    // End below even the deepest signed relief (-192 * .00048).
+    float radius=1.004+.39*loft*arc*strength-.11*t*t;
+    vec3 p=normalize(vec3(spread,1.))*radius-vec3(0.,0.,1.);
     float water=0.;
   #endif
   vec4 eye=modelViewMatrix*vec4(p,1.);
@@ -55,8 +60,8 @@ void main(){
   vec3 lava=mix(vec3(1.2,.095,.006),vec3(3.,1.52,.32),r.y);
   vec3 color=mix(grit,lava,hot);
   color=mix(color,mix(vec3(.09,.36,.54),vec3(.84,.96,1.),r.y),water);
-  float fade=smoothstep(0.,.085,t)*(1.-smoothstep(.63,1.,t));
-  tint=vec4(color,fade*(.032+.16*hot+.43*chunk+.044*water));
+  float opacity=.032+.16*smoothstep(.88,.99,r.z)+.43*chunk+.044*water;
+  tint=vec4(color,opacity);
   gl_PointSize=1.+chunk*(1.6+2.2*r.y)+hot*1.2;
 }`;
 const fragment=`
