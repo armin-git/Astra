@@ -259,7 +259,12 @@ function panel(id){
         row('Motion effects',btn('motion',toggle(cfg.motion)))+
         row('Audio',btn('mute',toggle(!cfg.mute)))+
         row('Volume','<input id="volume" type="range" min="0" max="100" value="'+Math.round(cfg.volume*100)+'">')+
-        row('Full screen',fsBtn())+back;
+        row('Full screen',fsBtn())+btn('resetAll','Reset everything','','minor')+back;
+      break;
+    case 'resetAll':
+      content=head('ASTRA','Reset everything?')+
+        '<p>This permanently clears your world, impact history, checkpoint, unlocked powers, best score and settings on this device.</p>'+
+        btn('back','Cancel','','minor')+btn('eraseAstra','Erase all Astra data','','minor');
       break;
     case 'help':
       content=close+head('ASTRA','How to play')+
@@ -303,6 +308,17 @@ function back(){
 function action(a){
   Sound.start();Sound.fx('tap');
   switch(a){
+    case 'resetAll':panel('resetAll');return;
+    case 'eraseAstra':
+      if(modal!=='resetAll')return;
+      try{
+        for(const key of ['forge','run','world','best','prefs','meteorTried'])
+          localStorage.removeItem('astra.v1.'+key);
+      }catch{toast('Could not clear local storage.');return}
+      // Suppress the pagehide autosave while returning to a fresh game.
+      mode='menu';
+      window.location.reload();
+      return;
     case 'fullscreen':
       (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Full screen unavailable'));return;
     case 'hide':hiddenUI=true;menu();return;
@@ -605,6 +621,7 @@ function explorerHUD(){
       ${range('bio','Civilization',0,100,1,bio*100)}
       ${btn('collapse','Big crunch','atom','minor')}
       <small>Collapse this world to birth another.</small>
+      ${btn('resetAll','Reset everything','','minor')}
     </div>`:''}
     <div class="forge-bottom">
       <div class="powers">

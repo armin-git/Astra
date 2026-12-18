@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {ImpactMap} from './impact-map.js';
 import {ejectaField} from './ejecta.js';
+import {EscapeStreams} from './escape.js';
 import {group,mesh,glow,points,glsl,vary,add,shader,uniforms,rng,sparkFrag,TAU,clamp,ease,mix} from './common.js';
 
 const Z=new T.Vector3(0,0,1);
@@ -210,6 +211,7 @@ function projectile(host,surface,common){
 // Fixed pool bounds memory use even when a whole swarm is launched by hand.
 export class Showers {
   constructor(host,surface,common,scars){
+    this.escape=new EscapeStreams(host);
     this.slots=Array.from({length:7},()=>projectile(host,surface,common));
     this.scars=scars;
     this.map=new ImpactMap();
@@ -240,6 +242,7 @@ export class Showers {
     }
   }
   reset(keep=false){
+    if(!keep)this.escape.clear();
     this.pending=[];
     if(!keep){this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++}
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
@@ -291,13 +294,15 @@ export class Showers {
     return this.launch(n);
   }
   tick(dt,visible,auto,sound){
+    this.escape.tick(dt);
     while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
     for(const scar of this.scars)scar.t+=dt;
     if(visible&&auto&&dt>0&&(this.delay-=dt)<=0){
-      const hit=this.turn++%3!==1;
-      this.automatic(hit);
-      if(!hit)sound?.('pass');
-      this.delay=hit?5.5+this.rnd()*2:4.1+this.rnd()*2;
+      // Preserve the former three-event cadence, replacing every second hit with a flyby.
+      const phase=this.turn++%3;
+      this.automatic(phase===0);
+      if(phase!==0)sound?.('pass');
+      this.delay=phase===1?4.1+this.rnd()*2:5.5+this.rnd()*2;
     }
     for(const s of this.slots){
       if(!s.active)continue;
@@ -317,6 +322,7 @@ export class Showers {
       if(f>=1&&s.impact){
         if(!s.landed){
           s.landed=true;
+          this.escape.launch(s.end,u.size.value/.047);
           // Reserve the impact history for player strikes during ambient showers.
           this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:after,manual:s.manual});
           this.map.stamp(this.scars[0]);

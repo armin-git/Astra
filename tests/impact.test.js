@@ -95,8 +95,8 @@ test('Forge restores the same world and manual strike after a fresh browser sess
       resize:noop,screenLabels:()=>[],render:()=>true,focus:noop,navigate:noop,zoom:.34,target:3};
     const context=vm.createContext({
       document:{body:node(),getElementById:id=>nodes[id]??=node(),addEventListener:noop},
-      window:{addEventListener:noop},innerWidth:1440,innerHeight:850,devicePixelRatio:1,
-      localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},
+      window:{addEventListener:noop,location:{reload:noop}},innerWidth:1440,innerHeight:850,devicePixelRatio:1,
+      localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},
       performance,Math,matchMedia:()=>({matches:false}),requestAnimationFrame:noop,
       structuredClone,Sound:{start:noop,set:noop,fx:noop,title:()=>''},World:{create:()=>model,worlds:[]},
       assert,console
@@ -158,4 +158,10 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   field.pointerup(event);
   second.model.showers.tick(1.2,false,false);
   assert.equal(second.model.showers.scars[0].radius,.047*4*3.8);
+  data.set('unrelated','safe');
+  second.eval("action('resetAll');action('back')");
+  assert.ok(data.has('astra.v1.forge'));
+  second.eval("action('resetAll');action('eraseAstra');saveForge()");
+  assert.equal(data.has('astra.v1.forge'),false);
+  assert.equal(data.get('unrelated'),'safe');
 });

@@ -1,0 +1,75 @@
+import * as T from 'three';
+import {add,shader} from './common.js';
+
+// Planet radii and simulation seconds. Positive excess speed gives an
+// unbound orbit. Solve the hyperbolic time equation from the impact point.
+const vertex=`
+uniform float clockTime,seedValue;
+varying vec4 tint;
+void main(){
+  float id=float(gl_VertexID/4);
+  float tail=float(gl_VertexID%4);
+  float wide=smoothstep(6.,42.,length(modelViewMatrix[3].xyz));
+  vec3 r=fract(sin((id+seedValue)*vec3(13.19,77.31,41.53))*17351.);
+  float t=clockTime-1.6*r.y*r.y-tail*mix(.0015,.063,wide);
+  if(t<0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+  float jet=floor(r.x*17.);
+  float angle=jet*2.4+seedValue+.23*(r.y-.5);
+  float up=.28+.67*fract(jet*.618)+.04*r.z;
+  vec3 dir=vec3(vec2(cos(angle),sin(angle))*sqrt(1.-up*up),up);
+  float mu=.32,excess=.56+1.84*r.z*r.z;
+  vec3 velocity=dir*sqrt(2.*mu+excess*excess);
+  float a=mu/(excess*excess),tau=a/excess;
+  float m=t/tau,b=1.+1./a,k=velocity.z/excess;
+  float h=asinh(m/(b+k));
+  for(int i=0;i<4;i++){
+    float s=sinh(h),c=cosh(h);
+    h-=(b*s-h+k*(c-1.)-m)/(b*c-1.+k*s);
+  }
+  vec3 p=vec3(0.,0.,1.-a*(cosh(h)-1.))+velocity*(t-tau*(sinh(h)-h));
+  vec4 eye=modelViewMatrix*vec4(p,1.);
+  gl_Position=projectionMatrix*eye;
+  float bright=pow(r.y,6.);
+  gl_PointSize=clamp((2.4+bright*4.)*sqrt(29./max(1.,-eye.z)),1.4,6.)+wide*1.75;
+  vec3 light=mix(vec3(.21,1.36,2.45),vec3(2.3,.62,.09),exp(-t*.135));
+  tint=vec4(light,(.24+.47*wide+.75*bright)*exp(-.72*tail)*min(1.,80./max(1.,-eye.z)));
+}`;
+const fragment=`
+varying vec4 tint;
+void main(){
+  vec2 d=gl_PointCoord-.5;
+  gl_FragColor=vec4(tint.rgb,tint.a*exp(-dot(d,d)*14.));
+}`;
+
+export class EscapeStreams{
+  constructor(host){
+    this.host=host;
+    this.streams=[];
+  }
+  launch(normal,scale){
+    const count=Math.round(256*Math.min(4,scale)**2);
+    const geo=new T.BufferGeometry();
+    // Each head has three samples of its recent trajectory.
+    geo.setAttribute('position',new T.BufferAttribute(new Uint8Array(count*4*3),3));
+    const u={clockTime:{value:0},seedValue:{value:Math.random()*97}};
+    const points=new T.Points(geo,shader(u,fragment,add,vertex));
+    points.frustumCulled=false;points.renderOrder=10;
+    points.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),normal);
+    // Follow the system's camera offset, independently of the rotating planet.
+    if(this.host.parent){
+      points.position.copy(this.host.position);
+      this.host.parent.add(points);
+    }else this.host.add(points);
+    this.streams.push(points);
+  }
+  tick(dt){
+    for(let i=this.streams.length-1;i>=0;i--){
+      const p=this.streams[i];
+      // Even the slowest fragment has passed the camera's far plane.
+      if((p.material.uniforms.clockTime.value+=dt)<540)continue;
+      p.removeFromParent();p.geometry.dispose();p.material.dispose();
+      this.streams.splice(i,1);
+    }
+  }
+  clear(){this.tick(Infinity)}
+}

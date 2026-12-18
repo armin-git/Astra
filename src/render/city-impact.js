@@ -290,7 +290,7 @@ export class CityImpacts{
     for(const s of this.slots){
       if(!s.root.visible)continue;
       s.time+=dt;
-      if(!s.landed&&s.time>=0){this.land(s);onLand()}
+      if(!s.landed&&s.time>=0){this.land(s);onLand(s.root.position,s.scale)}
       if(s.time>=12){s.root.visible=false;continue}
       this.animate(s);
     }

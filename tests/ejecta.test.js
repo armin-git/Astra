@@ -5,6 +5,30 @@ import {ejectaField} from '../src/render/ejecta.js';
 import {Showers} from '../src/render/meteors.js';
 import {Vector3} from 'three';
 
+test('escape streams outlive the blast independently of zoom and spin',()=>{
+  const system=new Group(),host=new Group(),surface=new Group();
+  system.add(host);host.add(surface);
+  const swarm=new Showers(host,surface,{},[]);
+  for(const scale of [1,2,4])swarm.launch(new Vector3(0,0,1),true,scale);
+  swarm.tick(1.2,true,false);
+  surface.rotation.y=1;
+  swarm.tick(18,false,false);
+  const streams=swarm.escape.streams;
+  assert.deepEqual(streams.map(p=>p.geometry.attributes.position.count/4),[256,1024,4096]);
+  assert.ok(streams.every(p=>p.parent===system&&p.visible));
+  swarm.reset();
+  assert.equal(streams.length,0);
+});
+
+test('one automatic strike per three passes',()=>{
+  const swarm=new Showers(new Group(),new Group(),{},[]);
+  const events=[];
+  swarm.automatic=impact=>events.push(impact);
+  for(let i=0;i<12;i++)swarm.tick(8,true,true);
+  assert.equal(events.filter(Boolean).length,4);
+  assert.equal(events.length,12);
+});
+
 test('rapid fire never replaces airborne debris with a new strike',()=>{
   const swarm=new Showers(new Group(),new Group(),{},[]);
   const n=new Vector3(0,0,1);

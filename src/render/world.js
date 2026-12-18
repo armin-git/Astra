@@ -215,7 +215,10 @@ class Universe {
     this.seedDisc(this.look,z);
     const local=this.target===HOME&&this.swap===1&&z>.19&&z<.524&&solidity>.96&&this.look>.77;
     this.showers.tick(dt,local,mode!=='end'&&!v.skipShowers&&motion,v.onSound);
-    this.approach.impacts.tick(dt,()=>{
+    this.approach.impacts.tick(dt,(point,scale)=>{
+      const normal=point.clone();
+      normal.z+=200000;
+      this.showers.escape.launch(normal.normalize(),scale);
       this.approach.shadowValid=false;
       this.showers.revision++;
       v.onSound?.('crater');
