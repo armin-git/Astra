@@ -30,6 +30,26 @@ function strike(s,n){
   s.tick(1.2,false,false);
 }
 
+test('flight, blast and escaping particles continue across orbit visibility changes',()=>{
+  const s=world(),slot=s.launch(center,true);
+  s.tick(.25,false,false);
+  assert.ok(slot.trail.visible);
+  s.reset(true);
+  for(const orbit of [true,false,true,false])s.tick(.25,orbit,false);
+  assert.ok(slot.hit.visible&&slot.landed);
+  const stream=s.escape.streams[0];
+  for(const orbit of [false,true,false]){
+    const previous=slot.u.elapsed.value;
+    s.tick(.4,orbit,false);
+    assert.ok(slot.hit.visible&&slot.dust.cloud.visible);
+    assert.ok(slot.u.elapsed.value>previous);
+    assert.equal(s.escape.streams[0],stream);
+  }
+  assert.equal(s.scars.length,1);
+  s.tick(13,false,false);
+  assert.ok(!slot.active&&!slot.hit.visible);
+});
+
 test('Repeated strikes deepen a basin, raise its rim and leave remote terrain intact',()=>{
   const m=new ImpactMap(),sphere=new T.SphereGeometry(1,80,60);
   const hit={n:center,radius:.1786,manual:true};
@@ -130,7 +150,17 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   assert.ok(labels.includes('50%')&&labels.includes('100%'));
   const seed=first.eval('run.seed');
   first.eval('water=.39;bio=.65;autoSpin=false;universe.yaw=.27');
-  strike(first.model.showers,center);
+  const live=first.model.showers.launch(center,true);
+  first.model.showers.tick(.3,true,false);
+  first.eval('home()');
+  assert.ok(live.active&&live.trail.visible);
+  first.model.showers.tick(.9,true,false);
+  const plume=live.hit,stream=first.model.showers.escape.streams[0];
+  first.eval('explore();home();explore()');
+  assert.ok(live.active&&live.landed&&plume.visible);
+  assert.equal(first.model.showers.escape.streams[0],stream);
+  assert.equal(first.model.showers.scars.length,1);
+  assert.equal(first.eval('run.seed'),seed);
   first.eval('drawWorld(.01);fly(3);fly(1);drawWorld(.01)');
   const second=open(true);
   assert.equal(second.eval('run.seed'),seed);

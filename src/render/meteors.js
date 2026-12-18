@@ -242,9 +242,10 @@ export class Showers {
     }
   }
   reset(keep=false){
-    if(!keep)this.escape.clear();
+    if(keep)return;
+    this.escape.clear();
     this.pending=[];
-    if(!keep){this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++}
+    this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++;
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
     this.turn=0;this.cursor=0;this.delay=1.35;
   }
@@ -293,11 +294,11 @@ export class Showers {
     n.applyQuaternion(this.surface.quaternion.clone().invert());
     return this.launch(n);
   }
-  tick(dt,visible,auto,sound){
+  tick(dt,inOrbit,auto,sound){
     this.escape.tick(dt);
     while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
     for(const scar of this.scars)scar.t+=dt;
-    if(visible&&auto&&dt>0&&(this.delay-=dt)<=0){
+    if(inOrbit&&auto&&dt>0&&(this.delay-=dt)<=0){
       // Preserve the former three-event cadence, replacing every second hit with a flyby.
       const phase=this.turn++%3;
       this.automatic(phase===0);
@@ -318,7 +319,7 @@ export class Showers {
       u.alpha.value=ease(0,.14,f)*(s.impact?1.-ease(0,.18,after):1.-ease(.89,1,f));
       s.halo.material.uniforms.opacity.value=u.alpha.value;
       s.stone.visible=f<1;
-      s.trail.visible=visible&&u.alpha.value>.001;
+      s.trail.visible=u.alpha.value>.001;
       if(f>=1&&s.impact){
         if(!s.landed){
           s.landed=true;
@@ -335,7 +336,7 @@ export class Showers {
             .applyQuaternion(this.surface.quaternion.clone().invert())
             .applyQuaternion(s.hit.quaternion.clone().invert());
           u.drift.value.set(incoming.x,incoming.y);
-          if(visible)sound?.(s.manual?'crater':'rumble');
+          if(inOrbit||s.manual)sound?.(s.manual?'crater':'rumble');
         }
         u.elapsed.value=after;
         s.dust.update(after);
@@ -344,7 +345,7 @@ export class Showers {
         s.fire.scale.setScalar(size*(.14+.52*ease(0,1.8,after)));
         s.blast.material.uniforms.opacity.value=3.8*Math.exp(-after*19)+1.3*Math.exp(-after*4.6);
         s.fire.material.uniforms.opacity.value=1.55*Math.exp(-after*.72);
-        s.hit.visible=visible;
+        s.hit.visible=true;
       }
       if(f>=1&&(!s.impact||after>12.7))s.active=s.hit.visible=s.trail.visible=false;
     }

@@ -53,6 +53,7 @@ export class EscapeStreams{
     geo.setAttribute('position',new T.BufferAttribute(new Uint8Array(count*4*3),3));
     const u={clockTime:{value:0},seedValue:{value:Math.random()*97}};
     const points=new T.Points(geo,shader(u,fragment,add,vertex));
+    points.layers.set(1);
     points.frustumCulled=false;points.renderOrder=10;
     points.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),normal);
     // Follow the system's camera offset, independently of the rotating planet.

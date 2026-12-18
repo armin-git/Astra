@@ -131,7 +131,7 @@ export class Approach {
     this.city.canopy.visible=this.city.foliage.visible=v.growth.value>.03&&z>.64;
     this.shadows(renderer);
   }
-  render(renderer){
+  render(renderer,renderOrbital){
     const z=this.zoom;
     if(z<.465)return;
     const v=this.local;
@@ -139,6 +139,7 @@ export class Approach {
       renderer.clearDepth();
       renderer.render(this.ground,this.cam);
       renderer.render(this.town,this.cam);
+      renderOrbital();
       renderer.render(this.impacts.scene,this.cam);
     }
     if(v.strength.value>.001)renderer.render(this.clouds,this.cam);

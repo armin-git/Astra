@@ -150,7 +150,7 @@ void main(){
 }`;
 const sprayVertex=`
 attribute vec3 velocity;
-uniform float elapsed,waterHit,fallDepth;
+uniform float elapsed,waterHit,fallDepth,units;
 varying vec4 tint;
 void main(){
   float t=max(0.,elapsed-position.y*.31);
@@ -158,13 +158,13 @@ void main(){
   p.z-=(.54+fallDepth/16.)*t*t;
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
-  gl_PointSize=clamp((2.+position.x*5.)*450./max(1.,-mv.z),1.,11.);
+  gl_PointSize=clamp((2.+position.x*5.)*450./max(1.,-mv.z*units),1.,11.);
   vec3 hot=mix(vec3(2.6,.74,.08),vec3(.48,.78,1.),waterHit);
   tint=vec4(mix(hot,vec3(.16,.08,.04),smoothstep(.3,3.,t)),step(.0001,t));
 }`;
 
 function eventSlot(scene,common){
-  const u={...common,...uniforms({elapsed:0,waterHit:0,fallDepth:1})};
+  const u={...common,...uniforms({elapsed:0,waterHit:0,fallDepth:1,units:1})};
   const root=new T.Group();scene.add(root);root.visible=false;
   const plume=mesh(root,new T.SphereGeometry(1,26,16),
     shader(u,plumeFrag,alpha,plumeVertex),11);
@@ -192,7 +192,7 @@ function eventSlot(scene,common){
     return {x:Math.cos(a),y:Math.sin(a),dist:.42+rnd()*1.42,h:.26+rnd()*1.1,
       scale:new T.Vector3(.018+rnd()*.068,.014+rnd()*.065,.027+rnd()*.078)};
   });
-  return {root,u,plume,stone,tail,halo,flash,sparks,rock,pieces,dust:ejectaField(root,u,true),dir:new T.Vector3()};
+  return {root,u,plume,stone,tail,halo,flash,sparks,rock,pieces,dust:ejectaField(root,u,true),dir:new T.Vector3(),mount:new T.Group()};
 }
 const rubbleVertex=localRelief+cityGL+`
 varying vec3 shade;
@@ -255,6 +255,33 @@ export class CityImpacts{
     this.rebuild();
     for(const s of this.slots)s.root.visible=false;
   }
+  // Switch coordinate frames without restarting the emitter or changing its anchor.
+  project(surface,ground,camera,radius){
+    for(const {root,mount,u} of this.slots){
+      if(!root.visible)continue;
+      if(ground){
+        if(root.parent!==this.scene){
+          this.scene.add(root);
+          mount.removeFromParent();
+        }
+        u.units.value=1;
+        continue;
+      }
+      if(root.parent!==mount){
+        mount.quaternion.copy(surface.quaternion).invert();
+        surface.add(mount);
+        mount.add(root);
+      }
+      const distance=Math.max(.01,camera.position.length()-1);
+      const wide=T.MathUtils.smoothstep(distance,.34,1.25);
+      const scale=T.MathUtils.lerp(1/radius,Math.max(1/radius,Math.min(.09,.008*distance)/root.scale.x),wide);
+      mount.scale.setScalar(scale);
+      mount.position.copy(root.position).multiplyScalar(1/radius-scale);
+      mount.position.z+=1+Math.min(.012,.004*distance);
+      mount.position.applyQuaternion(mount.quaternion);
+      u.units.value=radius;
+    }
+  }
   launch(point,cam,sea,scale=1){
     let s=this.slots.find(v=>!v.root.visible);
     if(!s&&this.slots.length<8){
@@ -270,6 +297,10 @@ export class CityImpacts{
     const far=Math.hypot(point.x,point.y)+7*radius;
     s.u.fallDepth.value=Math.max(.1,(point.z+145+far*far/400000)/radius);
     s.scale=scale;
+    if(s.root.parent!==this.scene){
+      s.mount.removeFromParent();
+      this.scene.add(s.root);
+    }
     s.dust.reset();
     s.root.position.copy(point);s.root.scale.setScalar(radius);
     s.time=-.85;s.landed=false;s.root.visible=true;

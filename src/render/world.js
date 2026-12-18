@@ -3,6 +3,7 @@ import {genesis} from './genesis.js';
 import {Showers} from './meteors.js';
 import {Creatures} from './creature.js';
 import {Approach} from './surface.js';
+import {R} from './terrain.js';
 import {TAU,clamp,ease,mix,damp,uniforms,makeNoise,glow,smoothAngle} from './common.js';
 import {makeSky} from './sky.js';
 import {planet} from './planet.js';
@@ -35,6 +36,14 @@ class Universe {
     this.corona=glow(host,[.22,.51,1.4],2.61,8);
     this.scars=[];
     this.showers=new Showers(host,this.planet.surface,this.common,this.scars);
+    // Orbital debris needs the local terrain depth buffer while descending.
+    this.effectCam=new T.PerspectiveCamera();
+    for(const s of this.showers.slots){
+      for(const group of [s.trail,s.hit])group.traverse(obj=>obj.layers.set(1));
+    }
+    const horizon=new T.Mesh(new T.SphereGeometry(.90,64,32),new T.MeshBasicMaterial({colorWrite:false}));
+    horizon.layers.set(2);
+    this.planet.root.add(horizon);
     const surfaceUniforms=this.planet.body.material.uniforms;
     surfaceUniforms.relief={value:this.showers.map.texture};
     for(const key of ['scars','widths','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
@@ -110,8 +119,10 @@ class Universe {
     this.target=this.from=HOME;this.swap=1;this.speed=0;
     this.zoom=this.goal;
     this.muX=0;this.muY=0;
-    this.showers.reset(mode==='explore');
-    if(mode!=='explore')this.approach.impacts.restore([]);
+    if(mode!=='explore'){
+      this.showers.reset();
+      this.approach.impacts.restore([]);
+    }
     this.solarAngle=0;this.sunGoal=0;
     this.dragX=this.dragY=0;
     if(instant){
@@ -242,12 +253,26 @@ class Universe {
     this.renderer.info.reset();
     this.planet.body.visible=z<.604;
     this.approach.tick(this.cam,z,this.renderer);
+    const groundPass=z>=.465&&this.approach.local.terrainMix.value>.001;
+    this.cam.layers.set(0);
+    if(!groundPass)this.cam.layers.enable(1);
+    this.approach.impacts.project(this.planet.surface,groundPass,this.cam,R);
     this.fx.draw(this.scene,this.cam,{
       time:this.time,x:this.x,y:this.y,crush,flare:(1-born)*2.3,
       brightness:this.brightness,menuFade:this.menuFade,portrait:+tall,
       play:+play,tunnel:Math.abs(this.speed)*1.41,wake:v.wave,bloom:.32
     },renderer=>{
-      this.approach.render(renderer);
+      this.approach.render(renderer,()=>{
+        if(!this.showers.escape.streams.length&&!this.showers.slots.some(s=>s.active))return;
+        const cam=this.effectCam.copy(this.cam);
+        // Match the rebased camera's near and far planes in planetary units.
+        cam.projectionMatrix.copy(this.approach.cam.projectionMatrix);
+        cam.projectionMatrix.elements[14]/=R;
+        cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+        cam.layers.set(1);
+        cam.layers.enable(2);
+        renderer.render(this.scene,cam);
+      });
       if(v.actor)this.creatures.render(renderer,v.actor,w,h,this.time);
     });
     return true;
