@@ -635,7 +635,7 @@ function drawCharge({x,y},ms){
   c.textAlign='left';c.fillStyle=p===1?ink:'#bcd9ee';
   c.fillText(p===1?'MAX  /  RELEASE TO FIRE':'RELEASE TO FIRE',0,20);
   c.textAlign='center';c.fillStyle='white';
-  c.fillText(Math.min(30,ms/1000).toFixed(1)+'s',w*.61,20);
+  c.fillText(Math.min(10,ms/1000).toFixed(1)+'s',w*.61,20);
   c.restore();
 }
 function strike(x,y,scale=1){

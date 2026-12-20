@@ -72,6 +72,6 @@ export function pulseEnergy(era,assist){
 }
 
 export function meteorCharge(ms){
-  const progress=Math.min(1,Math.max(0,(ms-2000)/28000));
+  const progress=Math.min(1,Math.max(0,(ms-2000)/8000));
   return {progress,scale:1+3*progress};
 }

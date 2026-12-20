@@ -1,3 +1,4 @@
+import {meteorCharge} from '../src/flight.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
@@ -171,8 +172,9 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   ctx.createLinearGradient=()=>({addColorStop(){}});
   ctx.fillRect=(x,y,w)=>widths.push(w);
   ctx.fillText=text=>labels.push(text);
-  first.eval('for(const ms of [2000,16000,30000])drawCharge({x:20,y:80},ms)');
+  first.eval('for(const ms of [2000,6000,10000])drawCharge({x:20,y:80},ms)');
   assert.deepEqual(widths,[340,170,340,340]);
+  assert.ok(labels.includes('10.0s'));
   assert.ok(labels.includes('50%')&&labels.includes('100%'));
   const seed=first.eval('run.seed');
   first.eval('water=.39;bio=.65;autoSpin=false;universe.yaw=.27');
@@ -200,7 +202,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   second.model.zoom=.958;
   second.model.cityStrike=(x,y,w,h,scale)=>shots.push(scale);
   second.model.drag=()=>{};
-  for(const duration of [100,31000,31000]){
+  for(const duration of [100,11000,11000]){
     field.pointerdown(event);
     second.eval('held.started-='+duration);
     if(shots.length===2)field.pointermove({...event,clientX:550});
@@ -210,13 +212,13 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   // A drag that begins before charging stays a drag even after 2s.
   field.pointerdown(event);
   field.pointermove({...event,clientX:550});
-  second.eval('held.started-=31000');
+  second.eval('held.started-=11000');
   field.pointerup(event);
   assert.equal(shots.length,3);
   second.model.zoom=.34;
   second.model.aim=()=>center;
   field.pointerdown(event);
-  second.eval('held.started-=31000');
+  second.eval('held.started-=11000');
   field.pointermove({...event,clientX:650});
   assert.equal(second.eval('held.x'),650);
   field.pointerup({...event,clientX:670});
@@ -233,7 +235,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
 test('even short orbital charges excavate a much deeper bowl and full charge leaves room for another strike',()=>{
   const depth=ms=>{
     const map=new ImpactMap();
-    const hit={n:center,manual:true,radius:.1786*(1+3*(ms-2000)/28000)};
+    const hit={n:center,manual:true,radius:.1786*meteorCharge(ms).scale};
     map.stamp(hit);
     const first=-map.height(center);
     map.stamp(hit);
@@ -241,5 +243,5 @@ test('even short orbital charges excavate a much deeper bowl and full charge lea
     return first;
   };
   assert.ok(depth(5000)>3*depth(2000));
-  assert.ok(depth(30000)>.24);
+  assert.ok(depth(10000)>.24);
 });

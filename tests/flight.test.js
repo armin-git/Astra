@@ -68,8 +68,8 @@ test('Monotone zoom covers the system and reaches individual houses',()=>{
   assert.ok((c.position.z-1)*200000<110);
 });
 
-test('meteor charge starts after two seconds and caps at thirty',()=>{
+test('meteor charge starts after two seconds and caps at ten',()=>{
   for(const ms of [0,100,2000])assert.equal(Flight.meteorCharge(ms).scale,1);
-  assert.deepEqual(Flight.meteorCharge(16000),{progress:.5,scale:2.5});
-  for(const ms of [30000,60000])assert.deepEqual(Flight.meteorCharge(ms),{progress:1,scale:4});
+  assert.deepEqual(Flight.meteorCharge(6000),{progress:.5,scale:2.5});
+  for(const ms of [10000,60000])assert.deepEqual(Flight.meteorCharge(ms),{progress:1,scale:4});
 });
