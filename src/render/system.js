@@ -123,24 +123,67 @@ void main(){
   }
   gl_FragColor=vec4(col,1.);
 }`;
-const stellarFrag=glsl+vary+`
+// Both ends of each magnetic loop are rooted in an active region.
+const magneticField=`
+vec3 footpoint(float id,float end,float strand,float ripple){
+  float a=id*2.39996,lat=.59*sin(id*3.72);
+  vec3 base=vec3(cos(a)*cos(lat),sin(lat),sin(a)*cos(lat));
+  vec3 side=vec3(-sin(a),0.,cos(a));
+  return normalize(base+side*(.09+.13*fract(id*.67))*end+
+    cross(side,base)*(.12*cos(a)*end+strand*.06+ripple));
+}
+`;
+const stellarFrag=glsl+vary+magneticField+`
+// Sample a slice through 3D convection cells without seams at the poles.
+float convection(vec3 q,float pixel){
+  if(pixel>.65)return .55;
+  vec3 tile=floor(q),local=fract(q);
+  float first=9.,second=9.;
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){
+    vec3 offset=vec3(i,j,k);
+    vec3 r=fract((tile+offset)*vec3(.1031,.1030,.0973));
+    r+=dot(r,r.yxz+33.33);
+    vec3 center=fract((r.xxy+r.yzz)*r.zyx);
+    vec3 d=offset+.14+.72*center-local;
+    float dist=dot(d,d);
+    second=min(second,max(first,dist));
+    first=min(first,dist);
+  }
+  float lane=sqrt(second)-sqrt(first);
+  float cell=.72*smoothstep(.012,.22+pixel*.32,lane)+.28*exp(-3.*first);
+  return mix(cell,.55,smoothstep(.19,.65,pixel));
+}
 void main(){
   vec3 p=normalize(vP);
-  float layer=fbm(p*5.+tm*.052);
-  vec3 flow=p+.016*warp(p*21.+tm*.072);
-  float fire=ridge(flow*17.+layer+tm*.068)+.33*fbm4(flow*84.+seed);
-  float limb=1.-sat(dot(normalize(vN),normalize(cameraPosition-vWorld)));
-  float grain=fbm4(flow*156.+warp(p*34.+tm*.21)*1.3+tm*.24);
-  float cell=smoothstep(.26,.6,grain);
-  float region=fbm4(flow*6.+.5*layer+seed)+.09*(grain-.5);
-  float spot=smoothstep(.67,.745,region);
-  float filaments=exp(-47.*abs(fbm4(flow*32.+layer*2.+tm*.05)-.5));
-  float heat=sat(.66*fire+.43*cell+.34*layer-.38);
-  vec3 color=mix(vec3(.65,.056,.006),vec3(1.61,1.05,.32),heat);
-  color+=vec3(.6,.32,.09)*filaments*smoothstep(.38,.65,layer);
-  color+=vec3(.8,.56,.24)*exp(-62.*abs(region-.655));
-  color*=1.-.94*spot;
-  color*=1.-.58*limb*limb;
+  float mu=sat(dot(normalize(vN),normalize(cameraPosition-vWorld)));
+  float px=max(length(dFdx(p)),length(dFdy(p)));
+  float t=tm*.009;
+  vec3 drift=warp(p*8.+seed+t*.32);
+  vec3 flow=p+.029*drift+.004*warp(p*47.+t);
+  float layer=fbm4(flow*12.+seed);
+  float grain=convection(flow*108.+.21*warp(p*153.+t*2.)+t,px*108.);
+  float fine=nv(flow*312.+t*2.)-.5;
+  float heat=sat(.17+.57*grain+.65*(layer-.4)+.22*fine);
+  vec3 color=mix(vec3(.43,.052,.009),vec3(1.6,.91,.29),heat);
+  float nearest=4.;
+  vec3 axis=vec3(0.);
+  for(int i=0;i<15;i++)for(int j=0;j<2;j++){
+    vec3 anchor=footpoint(float(i),float(j*2-1),0.,0.);
+    vec3 d=p-anchor;
+    float dist=dot(d,d)*(.68+.72*fract(float(i)*.73+float(j)*.43));
+    if(dist<nearest){nearest=dist;axis=anchor;}
+  }
+  vec3 radial=normalize(p-axis+.00001);
+  float threads=nv(radial*12.+3.*drift+flow*13.+t);
+  float r=sqrt(nearest)+.019*(threads-.5)+.026*(layer-.5);
+  float penumbra=1.-smoothstep(.031,.065,r);
+  float core=1.-smoothstep(.012,.029,r);
+  float activeBelt=exp(-nearest*43.);
+  float fibrils=ridge(flow*vec3(13.,34.,13.)+drift+t*.5);
+  color+=vec3(1.,.57,.19)*activeBelt*(.24+fibrils*1.4);
+  color*=mix(1.,.12+.55*threads,penumbra)*(1.-.89*core);
+  color*=.39+.61*mu;
+  color+=vec3(.65,.14,.015)*exp(-mu*12.)*(.45+grain);
   gl_FragColor=vec4(color,1.);
 }`;
 // Sample the corona along the apparent limb in stellar coordinates.
@@ -154,39 +197,41 @@ void main(){
   if(height<-.006)discard;
   vec3 dir=normalize(tangent);
   float h=max(0.,height);
-  vec3 q=dir*11.+warp(dir*8.+tm*.069)*(.74+2.*h);
-  float streamer=fbm4(q+dir*(h*4.-tm*.25));
-  float silk=nv(dir*144.+q*3.+dir*(h*18.-tm*1.4));
+  vec3 q=dir*11.+warp(dir*8.+tm*.012)*(.74+2.*h);
+  float streamer=fbm4(q+dir*(h*4.-tm*.046));
+  float silk=nv(dir*144.+q*3.+dir*(h*18.-tm*.27));
   float plume=pow(sat(streamer+.31*silk),4.)*exp(-h*6.);
-  float rim=exp(-h*51.)*(.42+.73*silk);
+  float jets=nv(dir*338.+q*5.+h*19.-tm*.14);
+  float rim=exp(-h*74.)*(.32+.53*silk)+
+    1.15*smoothstep(.36,.78,jets)*(1.-smoothstep(.002,.012+.032*silk,h));
   gl_FragColor=vec4(vec3(1.7,.36,.055)*plume+vec3(1.4,.62,.15)*rim,1.-smoothstep(.41,.62,h));
 }`;
 // Magnetic arches share two footpoints. During a storm their upper
 // strands detach and carry a widening plume out through the corona.
-const plasmaVertex=glsl+`
+const plasmaVertex=glsl+magneticField+`
 uniform vec2 res;
 varying vec4 tint;
 void main(){
   float id=position.x, u=position.y, strand=position.z;
   float a=id*2.39996;
-  float phase=fract(tm/15.+floor(id/3.)*.37);
+  float phase=fract(tm/(105.+id*4.)+id*.38197);
   float flare=smoothstep(.07,.21,phase)*(1.-smoothstep(.21,.56,phase));
   float lat=.59*sin(id*3.72);
   vec3 base=vec3(cos(a)*cos(lat),sin(lat),sin(a)*cos(lat));
   vec3 side=vec3(-sin(a),0.,cos(a));
   vec3 up=cross(side,base);
   float arch=sin(PI*u);
-  float flow=tm*2.6+strand*28.-u*15.;
+  float flow=tm*.39+strand*28.-u*15.;
   float width=.09+.13*fract(id*.67);
-  vec3 dir=normalize(base+side*width*cos(PI*u)+up*(.12*cos(a)*cos(PI*u)+strand*.06+.021*sin(flow)*arch));
-  float h=arch*(width*(1.+strand*.42)+.024*sin(flow)+.18*flare);
+  vec3 dir=footpoint(id,cos(PI*u),strand,.012*sin(flow)*arch);
+  float h=arch*(width*(1.+strand*.42)+.009*sin(flow)+.115*flare);
   float escape=step(.53,strand)*smoothstep(.14,.55,phase)*arch;
   vec3 pos=dir*(.998+h+escape*(1.1+strand))+up*escape*.42*sin(strand*63.);
   vec4 mv=modelViewMatrix*vec4(pos,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(res.y*length(modelMatrix[0].xyz)*(.014+.018*flare)/max(.1,-mv.z),1.4,19.);
   float opacity=(.11+.21*flare)*(.72+.28*sin(flow));
-  if(strand>.53)opacity*=1.-smoothstep(.24,.54,phase);
+  if(strand>.53)opacity*=smoothstep(0.,.08,phase)*(1.-smoothstep(.24,.54,phase));
   tint=vec4(vec3(1.65,.28+.39*flare,.043),opacity);
 }`;
 function solarStorm(sphere,common){
@@ -325,7 +370,7 @@ export function solarSystem(scene,common,planetRoot){
         const b=bodies[i];
         const a=b.phase+v.orbit*(.77/Math.pow(b.orbit||1,1.5));
         b.coord.set(b.orbit*Math.cos(a),b.orbit*Math.sin(a),0).applyQuaternion(direction);
-        if(b.sphere)b.sphere.rotation.y=v.time*.078;
+        if(b.sphere)b.sphere.rotation.y=v.time*(i===0?.0035:.078);
         if(b.orbitLine){
           b.orbitLine.visible=v.system>.01;
           b.orbitLine.material.opacity=.33*v.system;
