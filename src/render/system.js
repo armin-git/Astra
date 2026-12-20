@@ -2,9 +2,31 @@ import * as T from 'three';
 import {glsl,shader,mesh,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,glow,sparkFrag,mix} from './common.js';
 import {ring} from './planet.js';
 
+// Only Pyre and Rime have a solid, displaced crust. Keep the moon meshes unchanged.
+const crustVertex=glsl+vary+`
+uniform float kind;
+void main(){
+  vP=position;
+  vec3 q=normalize(position);
+  float relief=ridge(q*8.+kind*16.)-.55;
+  float h=relief*(kind==1.?.021:.009);
+  vec4 w=modelMatrix*vec4(q*(1.+h),1.);
+  vWorld=w.xyz;
+  vN=normalize(mat3(modelMatrix)*normal);
+  gl_Position=projectionMatrix*viewMatrix*w;
+}`;
+
 const fragment=glsl+vary+`
 uniform vec3 paletteA,paletteB,sunPos;
 uniform float kind;
+// Rotate on the sphere around a storm's own axis, avoiding mirrored storms
+// on the far hemisphere and any seam at the longitude wrap.
+vec3 cyclone(vec3 p,vec3 axis,float size,float spin){
+  vec3 center=normalize(axis);
+  float d=length(p-center)/size;
+  float a=spin*exp(-d*d*1.7);
+  return center*dot(center,p)*(1.-cos(a))+p*cos(a)+cross(center,p)*sin(a);
+}
 void main(){
   vec3 p=normalize(vP),n=normalize(vN),view=normalize(cameraPosition-vWorld);
   vec3 sun=normalize(sunPos-vWorld);
@@ -13,20 +35,38 @@ void main(){
   float delta=fbm(p*22.+noise*.82);
   float high=fbm4(p*70.+delta*.73);
   float elevation=.55*noise+.32*delta+.13*high;
+  float fine=fbm4(p*184.+3.*high);
+  float vortex=0.,wisps=0.,belts=0.;
   if(kind==2.||kind==4.){
-    vec2 storm=p.xy-vec2(.24,-.31);
-    float curl=exp(-32.*dot(storm,storm));
-    storm=rot(curl*(5.+1.2*sin(tm*.36)))*storm;
-    lat=mix(lat,storm.y-.31,curl)+.054*(noise-.5)+.043*(delta-.5);
-    float bands=.31*noise+.45*nv(vec3(lat*26.,1.,1.))+.19*nv(vec3(lat*129.,3.,3.))+.05*high;
-    elevation=bands+.079*sin(18.*lat+.4*high);
-    vec3 wind=p;
-    wind.xz=rot(.07*tm*sin(31.*lat)+.21*delta)*wind.xz;
-    elevation+=.23*(fbm4(wind*vec3(12.,104.,12.))-.5);
-    elevation+=curl*.15*sin(125.*length(storm)+noise*9.-tm);
+    float iceGiant=step(kind,2.);
+    vec3 eye=normalize(mix(vec3(.33,-.32,1.),vec3(-.44,.25,.96),iceGiant));
+    vec3 wind=cyclone(p,eye,.29,6.+.44*sin(tm*.37));
+    wind=cyclone(wind,vec3(.56,.49,-.69),.21,-5.3);
+    wind=cyclone(wind,vec3(-.89,-.37,.29),.16,4.8);
+    wind=cyclone(wind,vec3(0.,1.,0.),.38,-4.4);
+    wind.xz=rot(.036*tm+.105*sin(wind.y*37.+kind+tm*.56))*wind.xz;
+    vec3 eddy=warp(8.*wind+tm*.035);
+    vec3 stream=wind+.036*eddy+.008*warp(wind*39.+eddy*1.8);
+    lat=stream.y;
+    float cells=fbm4(stream*vec3(21.,114.,21.)+12.*eddy.y);
+    wisps=fbm4(stream*vec3(56.,290.,56.)+cells*1.4);
+    belts=.5+.5*sin(lat*34.+4.2*nv(vec3(7.*lat,3.,kind)));
+    elevation=.31*belts+.30*nv(vec3(lat*29.,kind,1.))+.24*cells+.15*wisps;
+    elevation+=.094*sin(185.*lat+cells*3.);
+    float d=distance(eye,p)+.023*(cells-.5);
+    vortex=exp(-sq((d-.117)*19.))-.85*exp(-sq(d*23.));
+    high=.48*cells+.52*wisps;
+  }
+  if(kind==1.||kind==5.){
+    vec3 dx=dFdx(vWorld),dy=dFdy(vWorld);
+    vec3 a=cross(dy,n),b=cross(n,dx);
+    float det=dot(dx,a);
+    float bump=(.52*delta+.27*high+.12*fine)*(kind==1.?.012:.007);
+    vec3 grad=(a*dFdx(bump)+b*dFdy(bump))*sign(det);
+    n=normalize(n-grad/max(abs(det),1.e-9));
   }
   float diffuse=dot(n,sun),lit=smoothstep(-.15,.48,diffuse);
-  float fres=pow(1.-max(0.,dot(view,n)),3.);
+  float fres=pow(1.-sat(dot(view,normalize(vN))),3.);
   vec3 col=mix(paletteA,paletteB,smoothstep(.29,.72,elevation));
   col*=.75+.56*high;
   col*=.087+max(0.,diffuse)*.92;
@@ -35,12 +75,47 @@ void main(){
     float magma=exp(-66.*abs(elevation-.47));
     float vents=exp(-110.*abs(delta-.51))*smoothstep(.44,.65,noise);
     col+=vec3(1.5,.26,.022)*(magma+vents)*(.86+.28*sin(tm*1.8+high*9.));
+    float flow=fbm4(p*92.+warp(p*17.)*2.+vec3(0.,-.22*tm,0.));
+    float crust=ridge(p*24.+noise*2.);
+    float caldera=1.-smoothstep(.147,.175,length(p-normalize(vec3(.4,-.25,1.)))+.052*(high-.5));
+    float lava=smoothstep(.63,.73,noise+.1*(delta-.5))+.92*caldera;
+    col*=.47+.60*crust+.35*fine;
+    col=mix(col,mix(vec3(.13,.018,.013),vec3(2.4,.53,.032),smoothstep(.33,.63,flow)),sat(lava));
+    col+=vec3(1.5,.26,.026)*exp(-122.*abs(crust-.56))*smoothstep(.45,.63,delta);
+    col+=vec3(.85,.081,.012)*fres*(.3+flow);
+  }
+  if(kind==2.||kind==4.){
+    vec3 haze=kind==2.?vec3(.53,.32,1.):vec3(1.,.69,.31);
+    col+=haze*(.16+.74*lit)*(.39*vortex+.47*(wisps-.44)+.09*belts);
+    col+=vec3(.85,.9,1.)*smoothstep(.57,.73,high)*(.12+.36*lit);
+    if(kind==2.){
+      float flash=pow(sat(sin(tm*4.7+floor(9.*p.y)*13.)),22.);
+      float thunder=smoothstep(.62,.78,noise)*flash*(1.-lit);
+      col+=vec3(.32,.59,1.5)*thunder*(.3+exp(-95.*abs(high-.49)));
+    }else{
+      vec3 axis=vec3(sin(.24)*sin(1.84),-cos(.24)*sin(1.84),cos(1.84));
+      vec3 radial=normalize(vN);
+      float den=dot(axis,sun);
+      float t=-dot(axis,radial)/(den+(den<0.?-.0001:.0001));
+      float r=length(radial+t*sun);
+      float shade=step(0.,t)*smoothstep(1.13,1.22,r)*(1.-smoothstep(2.16,2.35,r));
+      col*=1.-shade*(.34+.095*sin(r*145.))*(1.-smoothstep(.46,.55,lit)*.1);
+    }
+    col+=haze*fres*.27;
   }
   if(kind==5.){
     float ice=smoothstep(.48,.77,abs(lat)+delta*.26);
     col=mix(col,vec3(.67,.9,1.)*(.19+lit*.82)*(.6+high*.68),ice);
     col+=vec3(.06,.46,.59)*exp(-75.*abs(delta+.08*high-.56));
     col+=vec3(.04,.78,.53)*exp(-46.*abs(abs(lat)-.69-.1*noise))*(1.-lit)*(.6+.4*sin(tm+23.*delta));
+    float fault=fbm4(p*11.+warp(p*4.)*.72);
+    float split=abs(fault-.5+.034*(high-.5));
+    col*=1.-.75*exp(-split*55.);
+    col+=vec3(.13,.93,1.4)*exp(-split*205.)*(.23+fine)*(.78+.22*sin(tm+noise*20.));
+    col+=vec3(.63,.88,1.)*pow(sat(dot(n,normalize(view+sun))),48.)*lit;
+    float curtain=abs(abs(p.y)-.76-.065*sin(11.*p.x+3.*p.z+tm*.51));
+    float rays=fbm4(vec3(p.xz*84.,tm*.73));
+    col+=mix(vec3(.09,1.,.69),vec3(.47,.16,1.),smoothstep(.0,.07,curtain))*exp(-curtain*24.)*rays*(1.-lit);
   }
   if(kind==6.){
     float pit=length(fract(p*7.)-.5);
@@ -51,18 +126,40 @@ void main(){
 const stellarFrag=glsl+vary+`
 void main(){
   vec3 p=normalize(vP);
-  float layer=fbm(p*5.+tm*.085);
-  float fire=ridge(p*17.+layer+tm*.068)+.33*fbm4(p*84.+seed);
+  float layer=fbm(p*5.+tm*.052);
+  vec3 flow=p+.016*warp(p*21.+tm*.072);
+  float fire=ridge(flow*17.+layer+tm*.068)+.33*fbm4(flow*84.+seed);
   float limb=1.-sat(dot(normalize(vN),normalize(cameraPosition-vWorld)));
-  float grain=fbm4(p*133.+warp(p*34.+tm*.21)*2.+tm*.24);
-  float activeRegion=fbm4(p*6.+.5*layer+seed);
-  float spot=smoothstep(.68,.78,activeRegion+.09*(grain-.5));
-  float heat=sat(.7*fire+.95*grain+.27*layer-.48);
-  vec3 color=mix(vec3(.86,.14,.013),vec3(1.94,1.31,.49),heat);
-  color*=1.-.49*limb*limb;
-  color*=1.-.92*spot;
-  color+=vec3(.59,.34,.11)*exp(-62.*abs(activeRegion-.656));
+  float grain=fbm4(flow*156.+warp(p*34.+tm*.21)*1.3+tm*.24);
+  float cell=smoothstep(.26,.6,grain);
+  float region=fbm4(flow*6.+.5*layer+seed)+.09*(grain-.5);
+  float spot=smoothstep(.67,.745,region);
+  float filaments=exp(-47.*abs(fbm4(flow*32.+layer*2.+tm*.05)-.5));
+  float heat=sat(.66*fire+.43*cell+.34*layer-.38);
+  vec3 color=mix(vec3(.65,.056,.006),vec3(1.61,1.05,.32),heat);
+  color+=vec3(.6,.32,.09)*filaments*smoothstep(.38,.65,layer);
+  color+=vec3(.8,.56,.24)*exp(-62.*abs(region-.655));
+  color*=1.-.94*spot;
+  color*=1.-.58*limb*limb;
   gl_FragColor=vec4(color,1.);
+}`;
+// Sample the corona along the apparent limb in stellar coordinates.
+const coronaFrag=glsl+vary+`
+uniform mat4 modelMatrix;
+void main(){
+  vec3 eye=(inverse(modelMatrix)*vec4(cameraPosition,1.)).xyz*1.65;
+  vec3 ray=normalize(vP*1.65-eye);
+  vec3 tangent=eye-dot(eye,ray)*ray;
+  float height=length(tangent)-1.;
+  if(height<-.006)discard;
+  vec3 dir=normalize(tangent);
+  float h=max(0.,height);
+  vec3 q=dir*11.+warp(dir*8.+tm*.069)*(.74+2.*h);
+  float streamer=fbm4(q+dir*(h*4.-tm*.25));
+  float silk=nv(dir*144.+q*3.+dir*(h*18.-tm*1.4));
+  float plume=pow(sat(streamer+.31*silk),4.)*exp(-h*6.);
+  float rim=exp(-h*51.)*(.42+.73*silk);
+  gl_FragColor=vec4(vec3(1.7,.36,.055)*plume+vec3(1.4,.62,.15)*rim,1.-smoothstep(.41,.62,h));
 }`;
 // Magnetic arches share two footpoints. During a storm their upper
 // strands detach and carry a widening plume out through the corona.
@@ -94,6 +191,8 @@ void main(){
 }`;
 function solarStorm(sphere,common){
   const coords=[],random=rng(783);
+  const corona=mesh(sphere,new T.SphereGeometry(1,128,80),shader(common,coronaFrag,{...add,side:T.BackSide}),5);
+  corona.scale.setScalar(1.65);
   for(let i=0;i<15;i++)for(let j=0;j<26;j++){
     const strand=random()*2-1;
     for(let k=0;k<112;k++)coords.push(i,(k+random())/112,strand);
@@ -160,13 +259,14 @@ function smallBody(parent,common,unit,kind,a,b,sunPos,radius){
   const local={...common,...uniforms({
     kind,paletteA:new T.Vector3(...a),paletteB:new T.Vector3(...b),sunPos
   })};
-  const sphere=mesh(parent,unit,shader(local,fragment));
+  const sphere=mesh(parent,unit,shader(local,fragment,{},kind===1||kind===5?crustVertex:undefined));
   sphere.scale.setScalar(radius);
   return sphere;
 }
 
 export function solarSystem(scene,common,planetRoot){
   const disc=group(scene),unit=new T.SphereGeometry(1,96,64);
+  const detailed=new T.SphereGeometry(1,256,160);
   const direction=new T.Quaternion().setFromEuler(new T.Euler(1.01,0,.15,'ZXY'));
   const starOrigin=new T.Vector3();
   const bodies=worlds.map((spec,i)=>{
@@ -184,14 +284,14 @@ export function solarSystem(scene,common,planetRoot){
     let sphere,flames,ornament;
     const holder=group(disc);
     if(i===0){
-      sphere=mesh(holder,unit,shader(common,stellarFrag));
+      sphere=mesh(holder,detailed,shader(common,stellarFrag));
       sphere.scale.setScalar(radius);
       solarStorm(sphere,common);
       flames=[glow(holder,[.82,.31,.04],23,5),glow(holder,[.74,.32,.035],11,4)];
     }else if(kind===3){
       holder.add(planetRoot);
     }else{
-      sphere=smallBody(holder,common,unit,kind,a,b,starOrigin,radius);
+      sphere=smallBody(holder,common,detailed,kind,a,b,starOrigin,radius);
       sphere.rotation.z=kind===4?.24:-.29;
       if(kind===4)ornament=ring(holder,common,radius,[1.,.79,.6],.24,.92);
     }
