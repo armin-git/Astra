@@ -53,6 +53,32 @@ vec3 airColor(vec3 dir){
 `;
 const background=glsl+skyColor+`
 uniform sampler2D atlas;
+uniform vec2 res;
+uniform float systemTime;
+// Three staggered trails in the distant sky, occluded by foreground worlds.
+vec3 passingMeteors(vec2 uv){
+  float cycle=floor(systemTime/24.);
+  float phase=mod(systemTime,24.)-3.-hash(vec2(cycle,seed))*5.;
+  if(phase<0.||phase>4.)return vec3(0.);
+  float flip=hash(vec2(seed,cycle+13.))<.5?-1.:1.;
+  float driftY=.62+.25*hash(vec2(cycle,31.));
+  vec3 sum=vec3(0.);
+  for(int i=0;i<3;i++){
+    float k=float(i),t=(phase-.34*k)/ (2.12+.16*k);
+    vec2 path=vec2(1.48*flip,-.46+.047*k);
+    vec2 head=vec2(.5,driftY-.09*k)+(t-.5)*path;
+    vec2 d=(uv-head)*res;
+    vec2 axis=normalize(path*res);
+    float along=-dot(d,axis),across=abs(dot(d,vec2(-axis.y,axis.x)));
+    float width=max(.85,res.y*.0015)*(1.-.13*k);
+    float tail=exp(-max(0.,along)/(.073*res.x))*smoothstep(-width,width,along);
+    float core=exp(-length(d)/(width*2.));
+    vec3 tint=mix(vec3(.26,.73,1.5),vec3(1.5,.53,.22),k*.5);
+    sum+=tint*(tail*(exp(-across/width)*1.85+.18*exp(-across/(width*6.)))+core*3.);
+    sum+=vec3(2.)*core*core;
+  }
+  return sum;
+}
 uniform vec2 drift,aspect;
 uniform mat4 cameraToWorld,inverseP;
 varying vec2 st;
@@ -61,7 +87,20 @@ void main(){
   vec2 tc=.5+p+drift*.008+vec2(sin(tm*.029),cos(tm*.041))*.009;
   vec3 c=texture2D(atlas,tc).rgb;
   vec3 haze=texture2D(atlas,.5+p*.87+drift*.014+vec2(.16,-.09)+sin(tm*.04)*.015).rgb;
+  // Advect fine gas separately from the distant star atlas.
+  if(nearGround<1.){
+    vec3 domain=vec3(p*vec2(6.,4.)+drift*.04,seed+tm*.018*motion);
+    vec3 wind=warp(domain)+.29*warp(domain*3.7-tm*.023*motion);
+    float gas=fbm4(domain*3.2+wind*1.76);
+    float veil=exp(-abs(gas-.54)*22.);
+    float dust=smoothstep(.31,.68,gas);
+    vec3 threads=mix(vec3(.10,.46,.78),vec3(.69,.19,.48),dust);
+    float band=smoothstep(.054,.39,c.r+c.b+haze.b*.25);
+    c*=1.+band*(dust-.54)*.49;
+    c+=threads*band*veil*(.09+.31*nv(domain*38.+wind*9.));
+  }
   c=(c+haze*.19)*(1.-.49*system);
+  if(system>.90&&motion>.5)c+=passingMeteors(st)*smoothstep(.90,1.,system);
   if(nearGround>0.){
     vec4 ray=inverseP*vec4(st*2.-1.,1.,1.);
     vec3 dir=normalize(mat3(cameraToWorld)*ray.xyz);
@@ -115,7 +154,7 @@ export function makeSky(renderer,scene,common){
   renderer.setRenderTarget(atlas);renderer.render(tmp,cam);renderer.setRenderTarget(null);
   gen.material.dispose();gen.geometry.dispose();
   const skyU={...common,...uniforms({
-    atlas:atlas.texture,aspect:new T.Vector2(.9,.9),inverseP:new T.Matrix4(),cameraToWorld:new T.Matrix4()
+    systemTime:0,atlas:atlas.texture,aspect:new T.Vector2(.9,.9),inverseP:new T.Matrix4(),cameraToWorld:new T.Matrix4()
   })};
   const bg=mesh(scene,new T.PlaneGeometry(2,2),shader(skyU,background,{depthWrite:false,depthTest:false},passVertex),-200);
   bg.frustumCulled=false;
@@ -124,7 +163,8 @@ export function makeSky(renderer,scene,common){
     pos.push(random(),random(),random());params.push(random(),random());
   }
   const stars=points(scene,common,{position:[pos,3],params:[params,2]},starVertex,starFrag,-180);
-  return camera=>{
+  return (camera,dt)=>{
+    if(common.system.value>.90&&common.motion.value)skyU.systemTime.value+=dt;
     skyU.inverseP.value.copy(camera.projectionMatrixInverse);
     skyU.cameraToWorld.value.copy(camera.matrixWorld);
     skyU.aspect.value.set(Math.min(.9,camera.aspect*.50),Math.min(.9,1.61/camera.aspect));

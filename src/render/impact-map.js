@@ -111,6 +111,20 @@ uniform highp sampler2D scarRows;
 uniform int scarCount;
 vec4 scarAt(int i){return texelFetch(scarRows,ivec2(0,i),0);}
 float widthAt(int i){return texelFetch(scarRows,ivec2(1,i),0).x;}
+// Planet-fixed atmospheric damage survives rotation and save/restore.
+uniform int weatherCount;
+float atmosphereGap(vec3 q){
+  float gap=0.;
+  for(int i=0;i<weatherCount;i++){
+    vec4 hit=scarAt(i);
+    float radius=min(.78,widthAt(i)*1.55)*smoothstep(0.,1.7,hit.w);
+    float d=distance(q,hit.xyz);
+    if(d>=radius)continue;
+    float edge=d/radius+.095*(sin(71.*q.x+47.*q.z)*sin(53.*q.y-38.*q.z));
+    gap=max(gap,(1.-smoothstep(.71,.95,edge))*(1.-smoothstep(95.,${coolingSeconds}.0,hit.w)));
+  }
+  return gap;
+}
 float cooling(float seconds){return 1.-smoothstep(22.,${coolingSeconds}.0,seconds);}
 `;
 export const tideGL=impactRowsGL+`

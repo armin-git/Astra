@@ -46,7 +46,7 @@ class Universe {
     this.planet.root.add(horizon);
     const surfaceUniforms=this.planet.body.material.uniforms;
     surfaceUniforms.relief={value:this.showers.map.texture};
-    for(const key of ['scarRows','scarCount','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
+    for(const key of ['scarRows','scarCount','weatherCount','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
     this.ray=new T.Raycaster();
     this.pointer=new T.Vector2();
     this.proj=new T.Vector3();
@@ -222,7 +222,7 @@ class Universe {
     common.detail.value=v.quality;
     common.system.value=sys;
     common.motion.value=+motion;
-    this.sky(this.cam);
+    this.sky(this.cam,dt);
     this.seedDisc(this.look,z);
     const local=this.target===HOME&&this.swap===1&&z>.19&&z<.524&&solidity>.96&&this.look>.77;
     this.showers.tick(dt,local,mode!=='end'&&!v.skipShowers&&motion,v.onSound);
@@ -238,7 +238,7 @@ class Universe {
       this.showers.map.deform(p.body.geometry);
       this.reliefRevision=this.showers.revision;
     }
-    p.tick({hero:+menu,zoom:z,age:this.look,rings:v.rings,scars:this.scars});
+    p.tick({hero:+menu,zoom:z,age:this.look,rings:v.rings,scars:this.scars,cityHits:this.approach.impacts.damage.hits});
     // Tangent point of a unit sphere as seen by the perspective camera.
     const dist=this.cam.position.length();
     const tangent=1/Math.max(dist,1.1);

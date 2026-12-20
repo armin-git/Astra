@@ -4,6 +4,7 @@ import {add,shader} from './common.js';
 // Planet radii and simulation seconds. Positive excess speed gives an
 // unbound orbit. Solve the hyperbolic time equation from the impact point.
 const vertex=`
+uniform vec3 planetOffset;
 uniform float clockTime,seedValue;
 varying vec4 tint;
 void main(){
@@ -13,6 +14,26 @@ void main(){
   vec3 r=fract(sin((id+seedValue)*vec3(13.19,77.31,41.53))*17351.);
   float t=clockTime-1.6*r.y*r.y-tail*mix(.0015,.063,wide);
   if(t<0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+  // A narrow fan of bound ejecta shares a plane through the impact.
+  // Spread in orbital period stretches the fan into a ring before reentry.
+  if(int(id)%12==0){
+    if(tail>0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+    float heading=seedValue+.068*(r.y-.5);
+    vec3 tangent=vec3(cos(heading),sin(heading),0.);
+    float a=1.19+.37*r.z;
+    float rate=sqrt(.32/(a*a*a));
+    float end=300.+200.*r.x;
+    float altitude=(a-1.)*smoothstep(0.,6.,t)*(1.-smoothstep(end-42.,end,t));
+    float phase=rate*t;
+    float radius=1.+altitude*(1.-.16*cos(phase))-.06*smoothstep(end-2.,end,t);
+    vec3 p=planetOffset+radius*(vec3(0.,0.,cos(phase))+tangent*sin(phase));
+    vec4 eye=modelViewMatrix*vec4(p,1.);
+    gl_Position=projectionMatrix*eye;
+    gl_PointSize=clamp((1.4+2.9*r.x)*sqrt(5./max(.1,-eye.z)),1.3,7.);
+    float hot=max(exp(-t*.18),smoothstep(end-15.,end,t));
+    tint=vec4(mix(vec3(.58,.76,1.),vec3(2.,.57,.13),hot),.52+.36*r.z);
+    return;
+  }
   float jet=floor(r.x*17.);
   float angle=jet*2.4+seedValue+.23*(r.y-.5);
   float up=.28+.67*fract(jet*.618)+.04*r.z;
@@ -51,7 +72,7 @@ export class EscapeStreams{
     const geo=new T.BufferGeometry();
     // Each head has three samples of its recent trajectory.
     geo.setAttribute('position',new T.BufferAttribute(new Uint8Array(count*4*3),3));
-    const u={clockTime:{value:0},seedValue:{value:Math.random()*97}};
+    const u={planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
     const points=new T.Points(geo,shader(u,fragment,add,vertex));
     points.layers.set(1);
     points.frustumCulled=false;points.renderOrder=10;
@@ -61,11 +82,15 @@ export class EscapeStreams{
       points.position.copy(this.host.position);
       this.host.parent.add(points);
     }else this.host.add(points);
+    points.userData.inverse=points.quaternion.clone().invert();
     this.streams.push(points);
   }
   tick(dt){
     for(let i=this.streams.length-1;i>=0;i--){
       const p=this.streams[i];
+      if(p.parent!==this.host){
+        p.material.uniforms.planetOffset.value.subVectors(this.host.position,p.position).applyQuaternion(p.userData.inverse);
+      }
       // Even the slowest fragment has passed the camera's far plane.
       if((p.material.uniforms.clockTime.value+=dt)<540)continue;
       p.removeFromParent();p.geometry.dispose();p.material.dispose();

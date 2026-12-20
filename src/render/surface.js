@@ -1,4 +1,4 @@
-import {coolingSeconds,impactRows,reserveRows} from './impact-map.js';
+import {impactRowsGL,coolingSeconds,impactRows,reserveRows} from './impact-map.js';
 import * as T from 'three';
 import {CityImpacts,cityGL} from './city-impact.js';
 import {R,terrain,elevation} from './terrain.js';
@@ -7,7 +7,8 @@ import {glsl,uniforms,passVertex,shader,mesh,clamp,ease,mix} from './common.js';
 
 // Rays are intersected with a moving weather layer in local metres. The same
 // camera position drives the centre of the ground pass and the cloud pass.
-const cloudShader=glsl+`
+const cloudShader=glsl+impactRowsGL+`
+uniform mat3 objectLight;
 uniform vec3 eye;
 uniform mat4 frame,invP;
 uniform float strength;
@@ -33,6 +34,9 @@ void main(){
   if(a>=b)discard;
   float n=detail>1.5?29.:detail>.5?17.:10.;
   float stepLen=(b-a)/n;
+  vec3 column=eye+d*clamp((2600.-eye.z)/d.z,a,b);
+  float intact=1.-atmosphereGap(normalize(objectLight*vec3(column.xy,200000.)));
+  if(intact<.001)discard;
   float pos=a+stepLen*(.425+.15*hash(gl_FragCoord.xy));
   vec4 sum=vec4(0.);
   float lit=smoothstep(-.07,.16,dawn);
@@ -51,7 +55,7 @@ void main(){
     }
     pos+=stepLen;
   }
-  gl_FragColor=vec4(sum.rgb/max(.001,sum.a),sum.a*strength);
+  gl_FragColor=vec4(sum.rgb/max(.001,sum.a),sum.a*strength*intact);
 }`;
 export class Approach {
   constructor(common){

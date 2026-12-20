@@ -62,3 +62,18 @@ for(const city of [true,false])test((city?'City':'Orbit')+' emits 999 extra batc
   field.reset();
   assert.equal(field.cloud.visible,false);
 });
+
+test('bound fragments follow the moving planet independently of the escaping stream',()=>{
+  const system=new Group(),host=new Group(),surface=new Group();
+  system.add(host);host.add(surface);
+  const swarm=new Showers(host,surface,{},[]);
+  swarm.escape.launch(new Vector3(1,0,0),2);
+  const [stream]=swarm.escape.streams;
+  host.position.set(5,2,-4);
+  swarm.escape.tick(120);
+  const offset=stream.material.uniforms.planetOffset.value.clone().applyQuaternion(stream.quaternion);
+  assert.ok(offset.distanceTo(host.position)<1e-6);
+  assert.equal(stream.position.length(),0);
+  swarm.escape.tick(421);
+  assert.equal(swarm.escape.streams.length,0);
+});

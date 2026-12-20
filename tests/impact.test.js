@@ -206,12 +206,20 @@ test('Forge restores the same world and manual strike after a fresh browser sess
     if(shots.length===2)field.pointermove({...event,clientX:550});
     field.pointerup(event);
   }
-  assert.deepEqual(shots,[1,4]);
+  assert.deepEqual(shots,[1,4,4]);
+  // A drag that begins before charging stays a drag even after 2s.
+  field.pointerdown(event);
+  field.pointermove({...event,clientX:550});
+  second.eval('held.started-=31000');
+  field.pointerup(event);
+  assert.equal(shots.length,3);
   second.model.zoom=.34;
   second.model.aim=()=>center;
   field.pointerdown(event);
   second.eval('held.started-=31000');
-  field.pointerup(event);
+  field.pointermove({...event,clientX:650});
+  assert.equal(second.eval('held.x'),650);
+  field.pointerup({...event,clientX:670});
   second.model.showers.tick(1.2,false,false);
   assert.equal(second.model.showers.scars[0].radius,.047*4*3.8);
   data.set('unrelated','safe');

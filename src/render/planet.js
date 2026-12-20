@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {reliefGL,tideGL,impactRowsGL,impactRows,reserveRows} from './impact-map.js';
+import {coolingSeconds,reliefGL,tideGL,impactRowsGL,impactRows,reserveRows} from './impact-map.js';
 import {glsl,shader,mesh,basicVertex,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,sparkFrag} from './common.js';
 
 const weather=`
@@ -149,7 +149,8 @@ void main(){
   float rad=length(n+lightDir*t);
   float shadow=step(.0,t)*smoothstep(1.25,1.5,rad)*(1.-smoothstep(1.77,2.21,rad));
   light*=1.-.43*shadow*smoothstep(.0,.16,abs(den));
-  float cover=clouds(normalize(q+.027*localSun));
+  float intact=1.-atmosphereGap(q);
+  float cover=clouds(normalize(q+.027*localSun))*intact;
   light*=1.-cover*.65*(1.-molten);
   vec3 albedo=ground*(.67+.62*veins)+vec3(1.,.84,.59)*glitter*(1.-land)*(1.-molten);
   float f=abs(base-.503)+.108*abs(veins-.47);
@@ -161,7 +162,7 @@ void main(){
   float city=(pin*1.29+.35*tracks+.054)*density*life;
   emission+=mix(vec3(1.,.57,.17),vec3(.12,.73,1.),azure)*city*urban*(1.-sunlit)*2.22;
   vec3 color=albedo*(vec3(.032,.061,.156)+light)+emission+vec3(.011,.012,.048);
-  float rim=pow(1.-nv0,2.55);
+  float rim=pow(1.-nv0,2.55)*intact;
   vec3 air=mix(vec3(.13,.48,1.),vec3(1.,.26,.044),molten);
   float day=smoothstep(-.22,.31,ndl);
   color+=air*(.24+day*1.29)*rim+day*pow(rim,3.)*.74;
@@ -242,13 +243,14 @@ void main(){
   float mist=sat(compression)*(.43+.51*fine);
   color=mix(color,vec3(.19,.24,.32)+day*vec3(.91,.86,.79),mist);
   color+=vec3(.54,.23,.06)*warmth;
-  c=mix(c,1.,mist);
+  c=mix(c,1.,mist)*(1.-atmosphereGap(q));
   c*=smoothstep(.93,1.85,age)*cloudFade*smoothstep(.0,.21,facing);
   gl_FragColor=vec4(color,c*.93);
 }`;
-const airFrag=glsl+vary+`
+const airFrag=glsl+vary+impactRowsGL+`
 uniform vec3 centerWorld;
 uniform float atmosphere,sphereSize;
+uniform mat3 objectLight;
 void main(){
   vec3 n=normalize(vN);
   vec3 v=normalize(cameraPosition-vWorld);
@@ -259,7 +261,9 @@ void main(){
   color=mix(color,vec3(1.,.245,.054),1.-smoothstep(.98,2.,age));
   color=mix(color,vec3(.39,.56,1.),1.-smoothstep(0.,.84,age));
   float density=1.35*exp(-h*122.)+.4*exp(-h*28.)+.16*exp(-h*9.);
-  density*=.26+.79*day;
+  vec3 eye=cameraPosition-centerWorld;
+  vec3 tangent=eye-dot(eye,v)*v;
+  density*=(.26+.79*day)*(1.-.95*atmosphereGap(normalize(objectLight*tangent)));
   color+=vec3(.67,.84,.95)*exp(-h*132.)*day;
   gl_FragColor=vec4(color,atmosphere*density*(1.-smoothstep(.14,.26,h)));
 }`;
@@ -336,12 +340,13 @@ export function planet(scene,common){
   const local={...common,...uniforms({
     centerWorld:new T.Vector3(),objectLight:new T.Matrix3(),
     ringNormal:new T.Vector3(),cloudFade:1,atmosphere:1,sphereSize:1,hero:0,
-    scarRows:impactRows(),scarCount:0
+    scarRows:impactRows(),scarCount:0,weatherCount:0
   })};
   const body=mesh(surface,bodyGeo,shader(local,landFrag,{},basinVertex));
   const clouds=mesh(surface,new T.SphereGeometry(1,192,128),shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
   clouds.scale.setScalar(1.028);
   const air=mesh(root,new T.SphereGeometry(1.26,128,80),shader(local,airFrag,{...add,side:T.BackSide}),3);
+  const column=new T.Vector3();
   return {root,body,surface,clouds,air,ringed,
     tick(v){
       surface.updateWorldMatrix(true,false);
@@ -356,7 +361,18 @@ export function planet(scene,common){
       clouds.visible=local.cloudFade.value>.001&&v.age>.9;
       ringed.tick((1.-ease(.47,.59,v.zoom))*v.rings*ease(0.,.84,v.age));
       local.scarCount.value=v.scars.length;
-      const rows=reserveRows(local.scarRows,v.scars.length);
+      // City columns share the weather pass without stamping extra planetary craters.
+      const hits=v.cityHits??[],now=Date.now();
+      let recent=0;
+      while(recent<hits.length&&now-hits[hits.length-1-recent][4]<coolingSeconds*1000)recent++;
+      local.weatherCount.value=v.scars.length+recent;
+      const rows=reserveRows(local.scarRows,local.weatherCount.value);
+      for(let i=0;i<recent;i++){
+        const [x,y,z,r,at]=hits[hits.length-1-i],offset=(v.scars.length+i)*8;
+        column.set(x,y,200000+z).applyMatrix3(local.objectLight.value).normalize().toArray(rows,offset);
+        rows[offset+3]=Math.max(0,(now-at)/1000);
+        rows[offset+4]=Math.max(750,r*7)/200000;
+      }
       v.scars.forEach((s,i)=>{
         s.n.toArray(rows,i*8);
         rows[i*8+3]=s.t;

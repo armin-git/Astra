@@ -672,6 +672,9 @@ field.addEventListener('pointermove',e=>{
   if(mode==='run'&&(e.pointerType==='mouse'||held?.id===e.pointerId))moveTarget(e);
   if(mode==='explore'&&held?.id===e.pointerId){
     if(held.canStrike){
+      if(Flight.meteorCharge(performance.now()-held.started).progress>0){
+        held.x=e.clientX;held.y=e.clientY;return;
+      }
       if(!e.shiftKey&&Math.hypot(e.clientX-held.x,e.clientY-held.y)<held.threshold)return;
       held.canStrike=false;
     }
@@ -726,9 +729,11 @@ for(const ev of ['pointerup','pointercancel','lostpointercapture'])field.addEven
   if(held?.id!==e.pointerId)return;
   const press=held;
   held=null;
-  if(ev==='pointerup'&&press.canStrike&&mode==='explore'&&!modal&&!e.shiftKey&&collapse<0&&
-    Math.hypot(e.clientX-press.x,e.clientY-press.y)<press.threshold)
-    strike(e.clientX,e.clientY,Flight.meteorCharge(performance.now()-press.started).scale);
+  if(!press.canStrike)return;
+  const charge=Flight.meteorCharge(performance.now()-press.started);
+  if(ev==='pointerup'&&mode==='explore'&&!modal&&!e.shiftKey&&collapse<0&&
+    (charge.progress>0||Math.hypot(e.clientX-press.x,e.clientY-press.y)<press.threshold))
+    strike(e.clientX,e.clientY,charge.scale);
 });
 window.addEventListener('blur',()=>{held=null;fingers.clear()});
 field.addEventListener('wheel',e=>{
