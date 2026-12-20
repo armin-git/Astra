@@ -63,7 +63,7 @@ test('Repeated strikes deepen a basin, raise its rim and leave remote terrain in
   assert.ok(sphere.attributes.position.getZ(30*81+20)<.98);
   assert.equal(m.height(center.clone().negate()),0);
   for(let i=0;i<18;i++)m.stamp(hit);
-  assert.ok(m.height(center)>-.1);
+  assert.ok(m.height(center)>-.33&&m.height(center)<-.30);
   m.clear();m.deform(sphere);
   assert.ok(sphere.attributes.position.getZ(30*81+20)>.999);
 });
@@ -228,4 +228,18 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   second.eval("action('resetAll');action('eraseAstra');saveForge()");
   assert.equal(data.has('astra.v1.forge'),false);
   assert.equal(data.get('unrelated'),'safe');
+});
+
+test('even short orbital charges excavate a much deeper bowl and full charge leaves room for another strike',()=>{
+  const depth=ms=>{
+    const map=new ImpactMap();
+    const hit={n:center,manual:true,radius:.1786*(1+3*(ms-2000)/28000)};
+    map.stamp(hit);
+    const first=-map.height(center);
+    map.stamp(hit);
+    assert.ok(-map.height(center)>first);
+    return first;
+  };
+  assert.ok(depth(5000)>3*depth(2000));
+  assert.ok(depth(30000)>.24);
 });

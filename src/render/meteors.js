@@ -75,11 +75,11 @@ uniform vec2 res;
 varying vec4 tint;
 attribute vec3 extra;
 void main(){
-  float ageSec=max(0.,elapsed-2.2*pow(extra.z,4.));
+  float ageSec=max(0.,elapsed-.075*pow(extra.z,4.));
   float life=1.6+extra.x*7.8,t=min(1.,ageSec/life);
   vec2 xy=(position.xy*.16+drift*.044)*min(ageSec,life)*strength;
   float h=(.014+.017*position.z)*life*life*t*(1.-t)*strength;
-  vec3 p=normalize(vec3(xy,1.))*(1.031+h-.15*t*t)-vec3(0.,0.,1.);
+  vec3 p=normalize(vec3(xy,1.))*(1.031+h-.37*t*t*t*t)-vec3(0.,0.,1.);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(res.y*strength*(.004+.017*pow(extra.y,2.))*(1.-t*.3)/max(.15,-mv.z),1.,14.);
@@ -94,10 +94,10 @@ void main(){
   float id=float(gl_InstanceID);
   vec3 a=fract(sin(vec3(id+1.)*vec3(17.3,51.8,92.1))*3453.);
   float life=4.2+7.9*a.x;
-  float t=sat((elapsed-.45*a.z)/life);
+  float t=sat((elapsed-.06*a.z)/life);
   float angle=id*2.4;
   vec2 xy=(vec2(cos(angle),sin(angle))*(.28+1.04*a.y)+drift*.44)*t;
-  vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t)-.21*t*t)-vec3(0.,0.,1.);
+  vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t)-.36*t*t*t*t)-vec3(0.,0.,1.);
   float grit=nv(position*3.7+a*61.);
   vec3 v=position*(.47+a)*(.0018+.0058*pow(a.z,3.))*strength*(.56+.86*grit);
   v.xy=rot(angle+elapsed*(a.x-.5)*4.)*v.xy;
@@ -128,8 +128,8 @@ void main(){
   vec3 ray=normalize(entry-eye);
   vec3 start=entry/strength;
   float span=-2.*dot(start-vec3(0.,0.,.12),ray);
-  float grow=1.-exp(-t*1.3);
-  float rise=.34*(1.-exp(-t*.56));
+  float grow=1.-exp(-t*5.2);
+  float rise=.17*(1.-exp(-t*2.6));
   float fade=smoothstep(.02,.35,t)*(1.-smoothstep(2.,12.,t));
   float stepLen=span/32.;
   vec3 p=start+ray*stepLen*hash(floor(gl_FragCoord.xy));
@@ -139,12 +139,12 @@ void main(){
     if(h<0.||acc.a>.97)break;
     vec2 xy=p.xy-drift*(h*.46+.009*t);
     float r=length(xy);
-    float crown=length(vec2(r-.075*grow,(h-rise)*1.32))-.105*grow;
-    float stem=max(r-.053*grow-.08*h,h-rise);
+    float crown=length(vec2(r-(.19+.045*t)*grow,(h-rise)*1.56))-.093*grow;
+
     float base=length(vec2(r-.24*grow,h*2.6))-.076*grow;
-    float d=min(min(crown,stem),base+.013*t);
+    float d=min(crown,base+.013*t);
     if(d>.078)continue;
-    vec3 q=vec3(xy,h-.048*t)*22.;
+    vec3 q=vec3(xy/(1.+.16*t),h-rise)*22.;
     q+=1.45*warp(q*.49+t*.12);
     float n=fbm4(q);
     float density=smoothstep(-.018,.065,(n-.49)*.29-d)*fade;
@@ -302,10 +302,10 @@ export class Showers {
     while(this.scars.length&&this.scars.at(-1).t>=coolingSeconds)this.scars.pop();
     if(inOrbit&&auto&&dt>0&&(this.delay-=dt)<=0){
       // Preserve the former three-event cadence, replacing every second hit with a flyby.
-      const phase=this.turn++%3;
+      const phase=this.turn++%6;
       this.automatic(phase===0);
       if(phase!==0)sound?.('pass');
-      this.delay=phase===1?4.1+this.rnd()*2:5.5+this.rnd()*2;
+      this.delay=phase%3===1?4.1+this.rnd()*2:5.5+this.rnd()*2;
     }
     for(const s of this.slots){
       if(!s.active)continue;

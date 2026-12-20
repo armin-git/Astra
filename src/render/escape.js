@@ -5,14 +5,14 @@ import {add,shader} from './common.js';
 // unbound orbit. Solve the hyperbolic time equation from the impact point.
 const vertex=`
 uniform vec3 planetOffset;
-uniform float clockTime,seedValue;
+uniform float clockTime,seedValue,launchSpan;
 varying vec4 tint;
 void main(){
   float id=float(gl_VertexID/4);
   float tail=float(gl_VertexID%4);
   float wide=smoothstep(6.,42.,length(modelViewMatrix[3].xyz));
   vec3 r=fract(sin((id+seedValue)*vec3(13.19,77.31,41.53))*17351.);
-  float t=clockTime-1.6*r.y*r.y-tail*mix(.0015,.063,wide);
+  float t=clockTime-launchSpan*r.y*r.y-tail*mix(.0015,.063,wide);
   if(t<0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
   // A narrow fan of bound ejecta shares a plane through the impact.
   // Spread in orbital period stretches the fan into a ring before reentry.
@@ -67,12 +67,12 @@ export class EscapeStreams{
     this.host=host;
     this.streams=[];
   }
-  launch(normal,scale){
+  launch(normal,scale,launchSpan=.09){
     const count=Math.round(256*Math.min(4,scale)**2);
     const geo=new T.BufferGeometry();
     // Each head has three samples of its recent trajectory.
     geo.setAttribute('position',new T.BufferAttribute(new Uint8Array(count*4*3),3));
-    const u={planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
+    const u={launchSpan:{value:launchSpan},planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
     const points=new T.Points(geo,shader(u,fragment,add,vertex));
     points.layers.set(1);
     points.frustumCulled=false;points.renderOrder=10;

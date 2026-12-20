@@ -229,7 +229,7 @@ class Universe {
     this.approach.impacts.tick(dt,(point,scale)=>{
       const normal=point.clone();
       normal.z+=200000;
-      this.showers.escape.launch(normal.normalize(),scale);
+      this.showers.escape.launch(normal.normalize(),scale,1.6);
       this.approach.shadowValid=false;
       this.showers.revision++;
       v.onSound?.('crater');

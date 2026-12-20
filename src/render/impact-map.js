@@ -16,6 +16,7 @@ export class ImpactMap {
   stamp({n,radius,manual}){
     const lon=Math.atan2(n.z,n.x);
     const charge=manual?T.MathUtils.clamp((radius/(.047*3.8)-1)/3,0,1):0;
+    const energy=Math.sqrt(charge);
     for(let y=0;y<H;y++){
       const lat=((y+.5)/H-.5)*Math.PI;
       const a=Math.sin(lat)*n.y,b=Math.cos(lat)*Math.hypot(n.x,n.z);
@@ -25,14 +26,16 @@ export class ImpactMap {
         const d=Math.sqrt(Math.max(0,2-2*dot))/radius;
         const k=y*W+x;
         if(d>1.2)continue;
-        const bowl=Math.max(0,1-d*d/.89)**1.6;
+        const bowl=Math.max(0,1-d*d/.89)**(1.6-.55*energy);
         // Fracture the uplift into spurs, saddles and occasional tall peaks.
         const lng=((x+.5)/W-.5)*2*Math.PI;
         const u=Math.cos(lat)*Math.cos(lng),v=Math.sin(lat),w=Math.cos(lat)*Math.sin(lng);
         const fold=Math.sin(47*u+33*v-29*w)*Math.cos(57*w-38*v+15*u);
         const ridge=.97+.046*fold;
         const rim=(.41+.23*fold+.12*Math.sin(94*v+63*w))*Math.exp(-(((d-ridge)/.135)**2));
-        const delta=(rim*(1+.8*charge)-bowl*(1+2.5*charge))*(manual?34:6);
+        // Cut broad terraces below the fractured rim. Keep headroom for repeat hits.
+        const wall=energy*Math.sin(d*32+fold*1.8)*d*bowl;
+        const delta=manual?rim*(34+64*energy)-(bowl+.135*wall)*(34+100*energy+36*charge):6*(rim-bowl);
         this.data[k]=Math.round(T.MathUtils.clamp(this.data[k]+delta,0,255));
       }
     }
@@ -43,7 +46,10 @@ export class ImpactMap {
     const y=T.MathUtils.clamp((Math.asin(T.MathUtils.clamp(n.y,-1,1))/Math.PI+.5)*H-.5,0,H-1);
     const i=Math.floor(x),j=Math.floor(y),f=x-i;
     const row=k=>this.data[k*W+(i+W)%W]*(1-f)+this.data[k*W+(i+1)%W]*f;
-    return (T.MathUtils.lerp(row(j),row(Math.min(j+1,H-1)),y-j)-192)*.00048;
+    // Preserve small strikes and the existing save format. Reserve the deep
+    // end of the atlas for catastrophic impacts, down to 32% of the radius.
+    const h=T.MathUtils.lerp(row(j),row(Math.min(j+1,H-1)),y-j)-192;
+    return h*.00048-.228*(Math.max(0,-h-34)/158)**1.5+.032*(Math.max(0,h-20)/43)**2;
   }
   deform(geometry){
     const pos=geometry.attributes.position;

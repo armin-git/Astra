@@ -20,12 +20,12 @@ test('escape streams outlive the blast independently of zoom and spin',()=>{
   assert.equal(streams.length,0);
 });
 
-test('one automatic strike per three passes',()=>{
+test('one automatic strike per six passes',()=>{
   const swarm=new Showers(new Group(),new Group(),{},[]);
   const events=[];
   swarm.automatic=impact=>events.push(impact);
   for(let i=0;i<12;i++)swarm.tick(8,true,true);
-  assert.equal(events.filter(Boolean).length,4);
+  assert.equal(events.filter(Boolean).length,2);
   assert.equal(events.length,12);
 });
 
@@ -76,4 +76,14 @@ test('bound fragments follow the moving planet independently of the escaping str
   assert.equal(stream.position.length(),0);
   swarm.escape.tick(421);
   assert.equal(swarm.escape.streams.length,0);
+});
+
+test('orbital ejecta launch in a single 100ms pulse while city timing stays independent',()=>{
+  for(const city of [false,true]){
+    const dust=ejectaField(new Group(),{},city);
+    dust.update(.1);
+    assert.equal(dust.cloud.geometry.instanceCount,city?27:999);
+    dust.update(1);
+    assert.equal(dust.cloud.geometry.instanceCount,city?263:999);
+  }
 });

@@ -58,6 +58,26 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
     }
     c+=vec3(1.37,.33,.056)*(wall*1.81*heat+hole*heat*(.45+veins)+exp(-d*2.4-hit.w)*4.);
     c+=vec3(1.,.7,.31)*exp(-d*2.3-3.*hit.w)*7.;
+    float power=sqrt(sat((widthAt(i)-.1786)/.5358));
+    if(power>.001){
+      // Radial faults continue past the rim. Anchor the pattern in planet space.
+      vec3 radial=normalize(q-hit.xyz+.000001);
+      vec3 fault=radial*12.+warp(q*26.)*1.8+q*6.;
+      float fissure=exp(-55.*abs(nv(fault)-.5));
+      float branch=exp(-78.*abs(fbm4(2.3*fault)-.5));
+      float extent=1.-smoothstep(1.12,1.88,d+.34*(detailNoise-.5));
+      float mantle=exp(-hit.w*.027);
+      float wallBand=smoothstep(.38,.72,d)*(1.-smoothstep(.88,1.04,d));
+      float strata=.5+.5*cos(d*31.+detailNoise*9.);
+      float slope=sat(dot(normalize(vN),normalize(cameraPosition-vWorld)));
+      vec3 basalt=vec3(.13,.047,.033)*(.3+strata)*(.2+slope);
+      c=mix(c,basalt,wallBand*(.48+.51*power));
+      c*=1.-power*.76*extent*smoothstep(.97,1.16,d);
+      c+=vec3(2.8,.39,.032)*(fissure+.43*branch)*extent*mantle*power;
+      c+=vec3(1.8,.24,.012)*power*mantle*exp(-sq((d-.48)*13.))*strata;
+      float flash=exp(-sq((d-2.3*(1.-exp(-hit.w*1.7)))*16.));
+      c+=vec3(2.6,.81,.21)*power*flash*exp(-hit.w*.96);
+    }
     c=mix(before,c,cooling(hit.w));
   }
   return c;

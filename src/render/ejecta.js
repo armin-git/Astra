@@ -47,9 +47,11 @@ void main(){
     vec3 p=vec3(path,loft-vertical*vertical);
     float water=waterHit;
   #else
-    vec2 spread=(path*.58+drift*t*.15)*strength;
-    // End below even the deepest signed relief (-192 * .00048).
-    float radius=1.004+.39*loft*arc*strength-.11*t*t;
+    // A simultaneous expanding sheet across the footprint, not a nozzle.
+    float launch=.11*sqrt(r.z);
+    vec2 spread=(axis*(launch+.58*reach*t)+drift*t*.15)*strength;
+    // Sink returned material below the deepest basin.
+    float radius=1.004+.39*loft*arc*strength-.34*t*t*t*t;
     vec3 p=normalize(vec3(spread,1.))*radius-vec3(0.,0.,1.);
     float water=0.;
   #endif
@@ -75,7 +77,7 @@ void main(){
 }`;
 
 export function ejectaField(parent,uniforms,city=false){
-  const span=city?3.8:6.4,flight=city?2.7:5.5;
+  const span=city?3.8:.10,flight=city?2.7:5.5;
   const geometry=new T.InstancedBufferGeometry();
   // Three uses position.count for the draw length. IDs provide the actual data.
   geometry.setAttribute('position',new T.BufferAttribute(new Uint8Array(3*(city?590+88:4300+240)),3));
