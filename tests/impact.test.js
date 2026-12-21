@@ -230,6 +230,15 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   second.eval("action('resetAll');action('eraseAstra');saveForge()");
   assert.equal(data.has('astra.v1.forge'),false);
   assert.equal(data.get('unrelated'),'safe');
+  assert.equal(second.model.showers.remnants.count,0);
+  assert.equal(second.model.showers.core,1);
+  assert.equal(second.model.showers.scars.length,0);
+  assert.equal(second.eval('mode'),'menu');
+  second.eval("explore();saveForge()");
+  assert.equal(JSON.parse(data.get('astra.v1.forge')).damage.hits.length,0);
+  second.eval("action('resetAll');action('eraseAstra');saveForge()");
+  assert.equal(data.has('astra.v1.forge'),false);
+  assert.equal(data.get('unrelated'),'safe');
 });
 
 test('even short orbital charges excavate a much deeper bowl and full charge leaves room for another strike',()=>{

@@ -68,6 +68,9 @@ vec3 fogAt(vec3 col,vec3 v){
     ash=max(ash,zone);
     heat=max(heat,zone*exp(-hit.w*.045));
   }
+  float burnt=aridity(q);
+  ash=max(ash,burnt);
+  heat=max(heat,burnt*.64);
   if(ash>.001){
     float charred=fbm4(v*.029);
     col=mix(col,col*vec3(.27,.19,.16)+.046*charred,ash);
@@ -152,6 +155,7 @@ uniform int cityTideCount;
 void main(){
   vec2 q=loc.xy;
   vec3 globe=normalize(objectLight*vec3(q,200000.));
+  if(age>=2.&&(water<.005||max(aridity(globe),heatZone(globe))>.5))discard;
   float phase=reliefHeight(globe)<-.5?basinPhase(globe):2.;
   if(impactAt(q).g>.002){
     for(int i=0;i<cityTideCount;i++){

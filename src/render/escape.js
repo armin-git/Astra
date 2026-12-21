@@ -5,7 +5,7 @@ import {add,shader} from './common.js';
 // unbound orbit. Solve the hyperbolic time equation from the impact point.
 const vertex=`
 uniform vec3 planetOffset;
-uniform float clockTime,seedValue,launchSpan;
+uniform float clockTime,seedValue,launchSpan,contact;
 varying vec4 tint;
 void main(){
   float id=float(gl_VertexID/4);
@@ -25,7 +25,7 @@ void main(){
     float end=300.+200.*r.x;
     float altitude=(a-1.)*smoothstep(0.,6.,t)*(1.-smoothstep(end-42.,end,t));
     float phase=rate*t;
-    float radius=1.+altitude*(1.-.16*cos(phase))-.06*smoothstep(end-2.,end,t);
+    float radius=mix(contact,1.,smoothstep(0.,1.,t))+altitude*(1.-.16*cos(phase))-.06*smoothstep(end-2.,end,t);
     vec3 p=planetOffset+radius*(vec3(0.,0.,cos(phase))+tangent*sin(phase));
     vec4 eye=modelViewMatrix*vec4(p,1.);
     gl_Position=projectionMatrix*eye;
@@ -48,6 +48,7 @@ void main(){
     h-=(b*s-h+k*(c-1.)-m)/(b*c-1.+k*s);
   }
   vec3 p=vec3(0.,0.,1.-a*(cosh(h)-1.))+velocity*(t-tau*(sinh(h)-h));
+  p.z+=(contact-1.)*exp(-t*1.6);
   vec4 eye=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*eye;
   float bright=pow(r.y,6.);
@@ -67,12 +68,12 @@ export class EscapeStreams{
     this.host=host;
     this.streams=[];
   }
-  launch(normal,scale,launchSpan=.09){
+  launch(normal,scale,launchSpan=.09,contact=1){
     const count=Math.round(256*Math.min(4,scale)**2);
     const geo=new T.BufferGeometry();
     // Each head has three samples of its recent trajectory.
     geo.setAttribute('position',new T.BufferAttribute(new Uint8Array(count*4*3),3));
-    const u={launchSpan:{value:launchSpan},planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
+    const u={contact:{value:contact},launchSpan:{value:launchSpan},planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
     const points=new T.Points(geo,shader(u,fragment,add,vertex));
     points.layers.set(1);
     points.frustumCulled=false;points.renderOrder=10;

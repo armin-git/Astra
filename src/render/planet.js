@@ -1,8 +1,10 @@
 import * as T from 'three';
+import {steamLayer,coastGL} from './steam.js';
 import {coolingSeconds,reliefGL,tideGL,impactRowsGL,impactRows,reserveRows} from './impact-map.js';
 import {glsl,shader,mesh,basicVertex,group,vary,u,uniforms,TAU,points,alpha,add,rng,clamp,ease,sparkFrag} from './common.js';
 
 const weather=`
+uniform float vapor;
 // Latitude-dependent advection makes the two cloud decks shear past each other.
 float clouds(vec3 p){
   float t=tm*.008;
@@ -13,7 +15,8 @@ float clouds(vec3 p){
   pp+=.68*warp(pp*.58)+.16*warp(pp*3.1);
   float h=fbm(pp);
   float cirrus=fbm4(pp*3.+3.*h);
-  return sat(smoothstep(.51,.745,h+.22*(cirrus-.42))+.24*smoothstep(.43,.72,cirrus)*smoothstep(.35,.56,h));
+  float humidity=max(smoothstep(.0,.29,water),vapor);
+  return humidity*sat(smoothstep(.51,.745,h+.22*(cirrus-.42)+.065*vapor)+.24*smoothstep(.43,.72,cirrus)*smoothstep(.35,.56,h));
 }
 `;
 const basinVertex=tideGL+`
@@ -26,6 +29,7 @@ void main(){
   if(depth>.000001){
     float phase=basinPhase(q);
     lift=smoothstep(-.12,.14,phase)*smoothstep(1.,2.,age)*smoothstep(0.,.3,water);
+    lift*=1.-max(aridity(q),heatZone(q));
   }
   vP=position+q*depth*lift;
   vN=normalize(mat3(modelMatrix)*mix(normal,q,lift));
@@ -83,19 +87,18 @@ vec3 applyScars(vec3 c,vec3 q,float detailNoise){
   return c;
 }
 `;
-const landFrag=glsl+vary+weather+impactsGL+`
+const landFrag=glsl+vary+weather+coastGL+impactsGL+`
 uniform mat3 objectLight;
 uniform vec3 ringNormal;
-uniform float hero;
+uniform float hero,integrity,breakup;
 void main(){
   vec3 n=normalize(vN),q=normalize(vP),view=normalize(cameraPosition-vWorld);
   float nv0=max(0.,dot(view,n)),ndl=dot(n,lightDir);
   float molten=1.-smoothstep(1.,2.,age),plants=smoothstep(2.,3.,age),urban=smoothstep(3.,4.,age);
   vec3 localSun=objectLight*lightDir;
-  vec3 v=q*3.65+vec3(seed);
-  float twist1=fbm(v*1.48);
-  vec3 terrain=v+twist1*.85+.074*warp(v*4.);
-  float base=fbm(terrain);
+  vec3 terrain;
+  float twist1;
+  float base=continent(q,terrain,twist1);
   float veins=fbm(terrain*10.);
   float mountains=ridge(terrain*6.4+veins*.65);
   float h=base+.057*(mountains-.48)+.024*(veins-.47);
@@ -107,12 +110,21 @@ void main(){
   float wavelets=fbm4(terrain*166.+vec3(0.,0.,tm*.17));
   float reliefUnits=reliefHeight(q);
   float ridgeMask=smoothstep(.6,7.,reliefUnits)*(1.-molten);
-  float basin=smoothstep(.45,4.,-reliefUnits)*(1.-molten)*smoothstep(0.,.3,water);
+  float permanent=aridity(q);
+  float boil=heatZone(q);
+  float parched=max(permanent,boil);
+  float desert=1.-smoothstep(.0,.38,water);
+  float drought=max(desert,parched)*(1.-molten);
+  float available=(1.-parched)*smoothstep(.0,.15,water);
+  float basin=smoothstep(.45,4.,-reliefUnits)*(1.-molten)*available;
   float phase=2.;
   if(basin>0.)phase=basinPhase(q)+.22*(veins-.5)+.063*(wavelets-.5);
   float wet=basin*smoothstep(-.045,.055,phase);
   float depth=sat(-reliefUnits/30.)*smoothstep(-.04,.31,phase);
-  land=mix(land,1.,ridgeMask)*(1.-wet);
+  // A depressed floor must be rock until the water physically reaches it.
+  float exposed=max(ridgeMask,smoothstep(.2,2.,-reliefUnits));
+  land=mix(land,1.,max(exposed,1.-available)*(1.-molten))*(1.-wet);
+  snow*=1.-drought;
   snow*=1.-wet;
   float fresnel=pow(1.-nv0,3.);
   vec3 sea=mix(vec3(.008,.083,.226),vec3(.029,.42,.77),smoothstep(.19,.546,h));
@@ -149,6 +161,7 @@ void main(){
   rock=mix(rock,vec3(.88,.87,.86),smoothstep(.55,.86,mountains)*high);
   vec3 basalt=mix(vec3(.105,.078,.085),vec3(.66,.45,.31),mountains*veins*1.8);
   basalt=mix(basalt,vec3(.86,.94,1.),smoothstep(15.,25.,reliefUnits+6.*mountains));
+  rock=mix(rock,mix(vec3(.19,.067,.035),vec3(.69,.29,.103),veins+.27*mountains),drought);
   rock=mix(rock,basalt,ridgeMask);
   rock+=vec3(.16,.15,.11)*pow(shore,6.)*(1.-smoothstep(.534,.557,h));
   vec3 ground=mix(sea,rock,land);
@@ -179,11 +192,12 @@ void main(){
   float density=smoothstep(.46,.715,veins+.25*shore-.20)*land*(1.-snow);
   float pin=smoothstep(.61,.84,nv(terrain*117.));
   float tracks=pow(1.-abs(.51-nv(terrain*26.)),51.);
-  float city=(pin*1.29+.35*tracks+.054)*density*life;
+  float city=(pin*1.29+.35*tracks+.054)*density*life*(1.-drought);
   emission+=mix(vec3(1.,.57,.17),vec3(.12,.73,1.),azure)*city*urban*(1.-sunlit)*2.22;
   vec3 color=albedo*(vec3(.032,.061,.156)+light)+emission+vec3(.011,.012,.048);
   float rim=pow(1.-nv0,2.55)*intact;
   vec3 air=mix(vec3(.13,.48,1.),vec3(1.,.26,.044),molten);
+  air=mix(air,vec3(.88,.32,.088),desert*(1.-molten));
   float day=smoothstep(-.22,.31,ndl);
   color+=air*(.24+day*1.29)*rim+day*pow(rim,3.)*.74;
   color+=vec3(.36,.12,.52)*(1.-day)*rim;
@@ -192,10 +206,49 @@ void main(){
   color+=vec3(.01,.69,.44)*exp(-abs(aurora)*35.)*(.16+veins)*(1.-day)*plants;
   vec3 scarred=applyScars(color,q,veins);
   color=mix(scarred,color,wet);
+  if(parched>.001&&age>1.){
+    // A frozen crust splits along connected contours of the underlying rock.
+    // Slow advection carries hot seams around rafts of solid basalt.
+    vec3 flow=warp(q*5.2+seed+tm*.056);
+    vec3 stone=q*14.+seed+.56*flow;
+    vec3 bend=warp(stone*.51)+.23*warp(stone*2.6);
+    float fault=fbm4(stone+bend*1.93);
+    float channel=abs(fault-.49+.015*sin(tm*.67+veins*14.));
+    float core=exp(-channel*109.)+.42*exp(-abs(veins-.53)*164.);
+    float halo=exp(-channel*27.);
+    vec3 stream=stone*4.+bend*7.-vec3(.0,tm*.65,tm*.19);
+    float current=fbm4(stream+warp(stream*.37+tm*.16));
+    float crustEdge=smoothstep(.49,.68,current+.072*sin(tm*.63+fault*25.));
+    float magma=permanent*(.52+.48*smoothstep(4.,100.,-reliefUnits));
+    float crust=smoothstep(.1,.96,permanent);
+    vec3 carbon=vec3(.065,.036,.026)*(.42+mountains+veins)*(.43+1.7*sunlit);
+    carbon+=vec3(.21,.064,.025)*smoothstep(12.,48.,reliefUnits)*sunlit;
+    color=mix(color,carbon,crust*(.95-.79*boil)*(1.-molten));
+    vec3 glow=vec3(1.5,.115,.008)*halo+vec3(2.85,.68,.056)*core*current;
+    color+=glow*max(magma,.40*boil)*(.18+current+.62*crustEdge)*(1.-molten);
+    color+=vec3(1.8,.39,.025)*magma*crustEdge*exp(-channel*11.)*current;
+    color*=1.-.29*crustEdge*(1.-halo)*permanent;
+    float contact=boil*(1.-boil)*4.*smoothstep(.0,.13,water)*(1.-permanent);
+    color+=contact*vec3(.82,.55,.31)*smoothstep(.34,.71,wavelets+.4*(veins-.5))*(1.-molten);
+  }
   float breaker=basin*exp(-abs(phase)*37.);
   float wake=basin*smoothstep(0.,.04,phase)*exp(-phase*8.)*max(0.,cos(phase*134.+veins*8.));
   color+=vec3(.57,.94,1.)*(breaker+.44*wake)*(.31+wavelets)*(.23+day);
   color+=vec3(.85,.68,.47)*breaker*smoothstep(.38,.68,wavelets);
+  if(integrity<1.){
+    float fail=1.-integrity;
+    vec3 fault=q*4.1+warp(q*9.)*.47+seed;
+    float seam=abs(fbm4(fault)-.5);
+    float pulse=.66+.34*sin(tm*1.51+8.*veins);
+    float crack=exp(-seam*mix(220.,63.,fail));
+    color+=vec3(2.37,.38,.026)*crack*fail*fail*(pulse+.72*veins);
+    if(breakup>=0.){
+      float fracture=smoothstep(.38,2.65,breakup);
+      float edge=seam+.077*veins-.64*fracture;
+      if(edge<0.)discard;
+      color+=vec3(3.6,1.41,.34)*exp(-edge*21.)*smoothstep(.0,.6,breakup);
+    }
+  }
   // Magnetic filaments stretch with the circulating plasma.
   if(age<1.){
     vec3 field=q*4.5+seed;
@@ -214,7 +267,7 @@ void main(){
   }
   gl_FragColor=vec4(color,1.);
 }`;
-const cloudFrag=glsl+vary+weather+impactRowsGL+`
+const cloudFrag=glsl+vary+weather+tideGL+`
 uniform mat3 objectLight;
 uniform float cloudFade;
 
@@ -263,7 +316,31 @@ void main(){
   float mist=sat(compression)*(.43+.51*fine);
   color=mix(color,vec3(.19,.24,.32)+day*vec3(.91,.86,.79),mist);
   color+=vec3(.54,.23,.06)*warmth;
-  c=mix(c,1.,mist)*(1.-atmosphereGap(q));
+  c=mix(c,1.,mist*smoothstep(.0,.10,water))*(1.-atmosphereGap(q))*(1.-aridity(q));
+  // A rising plume spreads into an anvil outside the cloud-free blast zone.
+  if(vapor>.001){
+    vec3 wind=q;
+    wind.xz=rot(-.027*sin(tm*.19+q.y*8.))*wind.xz;
+    float cell=fbm4(wind*21.+warp(wind*10.+tm*.034)*2.8+tm*.052);
+    float anvil=0.;
+    for(int i=0;i<scarCount;i++){
+      vec4 hit=scarAt(i);
+      float t=hit.w;
+      if(t>138.)break;
+      vec2 src=texelFetch(scarRows,ivec2(1,i),0).xy;
+      if(src.y<=0.)continue;
+      vec3 centre=hit.xyz;
+      centre.xz=rot(.002*t)*centre.xz;
+      float d=distance(wind,centre);
+      float edge=min(.78,src.x*1.55)+.36*(1.-exp(-t*.028));
+      float band=exp(-sq((d-edge+.31*(cell-.5))/.195));
+      anvil+=band*smoothstep(2.,16.,t)*(1.-smoothstep(54.,138.,t))*min(1.,src.y*9.);
+    }
+    float cap=sat(anvil*1.7)*smoothstep(.28,.67,cell+.16*(fine-.5))*(1.-atmosphereGap(q));
+    vec3 litTop=mix(vec3(.11,.145,.25),vec3(1.16,1.22,1.31),day)*(.52+.61*cell+.31*fine);
+    color=mix(color,litTop+vec3(.42,.76,1.4)*strike,cap);
+    c=mix(c,1.,cap*vapor);
+  }
   c*=smoothstep(.93,1.85,age)*cloudFade*smoothstep(.0,.21,facing);
   gl_FragColor=vec4(color,c*.93);
 }`;
@@ -278,11 +355,13 @@ void main(){
   float h=max(d/max(sphereSize,.0001)-.999,0.);
   float day=smoothstep(-.52,.64,dot(n,lightDir));
   vec3 color=mix(vec3(.44,.156,1.),vec3(.095,.53,1.48),day);
+  color=mix(vec3(.82,.256,.073),color,smoothstep(.0,.34,water));
   color=mix(color,vec3(1.,.245,.054),1.-smoothstep(.98,2.,age));
   color=mix(color,vec3(.39,.56,1.),1.-smoothstep(0.,.84,age));
   float density=1.35*exp(-h*122.)+.4*exp(-h*28.)+.16*exp(-h*9.);
   vec3 eye=cameraPosition-centerWorld;
   vec3 tangent=eye-dot(eye,v)*v;
+  density*=.39+.61*smoothstep(.0,.27,water);
   density*=(.26+.79*day)*(1.-.95*atmosphereGap(normalize(objectLight*tangent)));
   color+=vec3(.67,.84,.95)*exp(-h*132.)*day;
   gl_FragColor=vec4(color,atmosphere*density*(1.-smoothstep(.14,.26,h)));
@@ -360,12 +439,13 @@ export function planet(scene,common){
   const local={...common,...uniforms({
     centerWorld:new T.Vector3(),objectLight:new T.Matrix3(),
     ringNormal:new T.Vector3(),cloudFade:1,atmosphere:1,sphereSize:1,hero:0,
-    scarRows:impactRows(),scarCount:0,weatherCount:0
+    scarRows:impactRows(),scarCount:0,weatherCount:0,integrity:1,breakup:-1
   })};
   const body=mesh(surface,bodyGeo,shader(local,landFrag,{},basinVertex));
   const clouds=mesh(surface,new T.SphereGeometry(1,192,128),shader(local,cloudFrag,{...alpha,side:T.DoubleSide,forceSinglePass:true}),2);
   clouds.scale.setScalar(1.028);
   const air=mesh(root,new T.SphereGeometry(1.26,128,80),shader(local,airFrag,{...add,side:T.BackSide}),3);
+  const updateSteam=steamLayer(surface,local);
   const column=new T.Vector3();
   return {root,body,surface,clouds,air,ringed,
     tick(v){
@@ -373,13 +453,17 @@ export function planet(scene,common){
       root.getWorldPosition(local.centerWorld.value);
       local.objectLight.value.setFromMatrix4(surface.matrixWorld).invert();
       local.ringNormal.value.set(0,0,1).applyQuaternion(ringed.axis.quaternion);
+      updateSteam(v);
       local.hero.value=v.hero;
+      local.integrity.value=v.core??1;
+      local.breakup.value=v.rupture??-1;
       local.sphereSize.value=root.scale.x;
-      local.atmosphere.value=1.-ease(.46,.55,v.zoom);
+      const shell=1-ease(.4,2.5,local.breakup.value);
+      local.atmosphere.value=(1.-ease(.46,.55,v.zoom))*shell;
       air.visible=local.atmosphere.value>.01;
-      local.cloudFade.value=1.-ease(.59,.68,v.zoom);
+      local.cloudFade.value=(1.-ease(.59,.68,v.zoom))*shell;
       clouds.visible=local.cloudFade.value>.001&&v.age>.9;
-      ringed.tick((1.-ease(.47,.59,v.zoom))*v.rings*ease(0.,.84,v.age));
+      ringed.tick(shell*(1.-ease(.47,.59,v.zoom))*v.rings*ease(0.,.84,v.age));
       local.scarCount.value=v.scars.length;
       // City columns share the weather pass without stamping extra planetary craters.
       const hits=v.cityHits??[],now=Date.now();
@@ -397,6 +481,8 @@ export function planet(scene,common){
         s.n.toArray(rows,i*8);
         rows[i*8+3]=s.t;
         rows[i*8+4]=s.radius;
+        rows[i*8+5]=(s.escaped||0)+(s.condensate||0);
+        rows[i*8+6]=s.initialSea??.5;
       });
     }
   };

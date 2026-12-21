@@ -1,4 +1,4 @@
-import {impactRowsGL,coolingSeconds,impactRows,reserveRows} from './impact-map.js';
+import {tideGL,coolingSeconds,impactRows,reserveRows} from './impact-map.js';
 import * as T from 'three';
 import {CityImpacts,cityGL} from './city-impact.js';
 import {R,terrain,elevation} from './terrain.js';
@@ -7,11 +7,11 @@ import {glsl,uniforms,passVertex,shader,mesh,clamp,ease,mix} from './common.js';
 
 // Rays are intersected with a moving weather layer in local metres. The same
 // camera position drives the centre of the ground pass and the cloud pass.
-const cloudShader=glsl+impactRowsGL+`
+const cloudShader=glsl+tideGL+`
 uniform mat3 objectLight;
 uniform vec3 eye;
 uniform mat4 frame,invP;
-uniform float strength;
+uniform float strength,vapor;
 varying vec2 st;
 float cloudMass(vec3 p){
   vec3 point=vec3(p.xy*.00069,p.z*.00111)+vec3(tm*.023,-tm*.008,tm*.007);
@@ -21,7 +21,7 @@ float cloudMass(vec3 p){
   float cover=mix(wisps,anvil,.39);
   // A lighter column directly above the landing corridor.
   float gap=1.-smoothstep(400.,2030.,length(p.xy-vec2(150.,-230.)));
-  float density=smoothstep(.44,.708,cover-.205*gap);
+  float density=smoothstep(.44,.708,cover-.205*gap+.06*vapor);
   float cap=smoothstep(1170.,2190.,p.z)*(1.-smoothstep(3150.,4520.,p.z));
   return density*cap;
 }
@@ -35,7 +35,8 @@ void main(){
   float n=detail>1.5?29.:detail>.5?17.:10.;
   float stepLen=(b-a)/n;
   vec3 column=eye+d*clamp((2600.-eye.z)/d.z,a,b);
-  float intact=1.-atmosphereGap(normalize(objectLight*vec3(column.xy,200000.)));
+  vec3 q=normalize(objectLight*vec3(column.xy,200000.));
+  float intact=(1.-atmosphereGap(q))*(1.-aridity(q))*max(vapor,smoothstep(.0,.24,water));
   if(intact<.001)discard;
   float pos=a+stepLen*(.425+.15*hash(gl_FragCoord.xy));
   vec4 sum=vec4(0.);
@@ -135,7 +136,7 @@ export class Approach {
     v.terrainMix.value=ease(.483,.59,z);
     v.strength.value=ease(.465,.609,z)*(1-ease(.69,.85,z))*ease(1,2,v.age.value);
     v.seaZ.value=clamp((v.water.value-.5)*67,-30,32);
-    v.growth.value=ease(2.08,3,v.age.value)*ease(.56,.705,z);
+    v.growth.value=ease(2.08,3,v.age.value)*ease(.56,.705,z)*ease(0,.25,v.water.value);
     v.cityPower.value=ease(3,4,v.age.value)*ease(.525,.615,z)*v.life.value;
     this.city.buildings.visible=this.city.structures.visible=v.cityPower.value>.02;
     this.city.canopy.visible=this.city.foliage.visible=v.growth.value>.03&&z>.64;

@@ -1,5 +1,7 @@
 import * as T from 'three';
-import {ImpactMap,coolingSeconds} from './impact-map.js';
+import {Remnants} from './remnants.js';
+import {Hydrosphere} from './hydrology.js';
+import {ImpactMap,coolingSeconds,dryThreshold} from './impact-map.js';
 import {ejectaField} from './ejecta.js';
 import {EscapeStreams} from './escape.js';
 import {group,mesh,glow,points,glsl,vary,add,shader,uniforms,rng,sparkFrag,TAU,clamp,ease,mix} from './common.js';
@@ -212,45 +214,60 @@ function projectile(host,surface,common){
 export class Showers {
   constructor(host,surface,common,scars){
     this.escape=new EscapeStreams(host);
+    this.remnants=new Remnants(host,common);
     this.slots=Array.from({length:7},()=>projectile(host,surface,common));
     this.scars=scars;
     this.map=new ImpactMap();
+    this.waterCycle=new Hydrosphere();
     this.revision=0;
     this.surface=surface;
     this.rnd=rng(806);
     this.reset();
   }
   snapshot(){
-    return {version:2,last:this.lastImpact?.toArray(),archive:this.map.encode(),hits:this.scars.map(s=>({
-      point:s.n.toArray(),radius:s.radius,manual:s.manual,at:Date.now()-1000*s.t
+    return {version:2,core:this.core,rupture:this.rupture,rocks:this.remnants.snapshot(),
+      dry:this.map.encodeDry(),loss:this.waterCycle.loss,last:this.lastImpact?.toArray(),archive:this.map.encode(),hits:this.scars.map(s=>({
+      point:s.n.toArray(),radius:s.radius,manual:s.manual,escaped:s.escaped,condensate:s.condensate,initialSea:s.initialSea,at:Date.now()-1000*s.t
     }))};
   }
   restore(data){
     this.reset();
-    if(data?.version===2)this.map.restore(data.archive);
+    if(data?.version===2)this.map.restore(data.archive,data.dry);
+    this.waterCycle.reset(data?.loss);
+    this.core=Number.isFinite(data?.core)?clamp(data.core):1;
+    this.rupture=this.core===0?Math.max(0,Number.isFinite(data.rupture)?data.rupture:20):-1;
+    this.remnants.restore(data?.rocks,this.core===0);
     if(Array.isArray(data?.last)&&data.last.length===3&&data.last.every(Number.isFinite))
       this.lastImpact=new T.Vector3().fromArray(data.last).normalize();
-    if(!Array.isArray(data?.hits))return;
-    for(const s of data.hits){
+    for(const s of Array.isArray(data?.hits)?data.hits:[]){
       if(!Array.isArray(s?.point)||s.point.length!==3||!s.point.every(Number.isFinite)||
          !Number.isFinite(s.at)||!Number.isFinite(s.radius)||s.radius<=0||s.radius>1)continue;
       const n=new T.Vector3().fromArray(s.point);
       if(n.lengthSq()<.5)continue;
       const scar={n:n.normalize(),radius:s.radius,manual:!!s.manual,t:Math.max(0,(Date.now()-s.at)/1000)};
+      scar.escaped=Number.isFinite(s.escaped)?clamp(s.escaped):0;
+      scar.condensate=Number.isFinite(s.condensate)?clamp(s.condensate):0;
+      scar.initialSea=Number.isFinite(s.initialSea)?clamp(s.initialSea):.5;
+      if(data.dry===undefined&&scar.manual&&scar.radius>dryThreshold)this.map.stamp(scar,true);
       if(scar.t<coolingSeconds)this.scars.push(scar);
       if(s.manual&&!this.lastImpact)this.lastImpact=n.clone();
       if(data.version!==2)this.map.stamp(scar);
     }
+    if(data?.version===2&&data.dry===undefined)this.map.recoverDryBasins();
   }
   reset(keep=false){
     if(keep)return;
     this.escape.clear();
+    this.remnants.reset();
+    this.core=1;this.rupture=-1;
+    this.waterCycle.reset();
     this.pending=[];
     this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++;
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
     this.turn=0;this.cursor=0;this.delay=1.35;
   }
   launch(q=null,manual=false,scale=1){
+    if(this.core<=0)return;
     const s=this.slots.find(slot=>!slot.active);
     if(!s){
       if(manual)this.pending.push([q?.clone(),manual,scale]);
@@ -275,6 +292,9 @@ export class Showers {
       const side=Math.abs(s.end.x)>.39?Math.sign(s.end.x):sign;
       const v=new T.Vector3(side*(1.25+r()*.75),1.74,1.05);
       v.addScaledVector(s.end,Math.max(.46-s.end.dot(v),0));
+      const depth=Math.max(0,-this.map.height(s.q));
+      // Steepen the final approach so deep crater walls do not block the shot.
+      if(depth>.02)v.lerp(s.end.clone().multiplyScalar(v.length()),ease(.02,.23,depth)*.84);
       s.start.copy(s.end).add(v);
       this.delay=4.05;
     }else{
@@ -295,12 +315,14 @@ export class Showers {
     n.applyQuaternion(this.surface.quaternion.clone().invert());
     return this.launch(n);
   }
-  tick(dt,inOrbit,auto,sound){
+  tick(dt,inOrbit,auto,sound,supply=.5,age=4){
     this.escape.tick(dt);
+    if(this.rupture>=0)this.rupture+=dt;
+    this.remnants.tick(dt,this.rupture);
     while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
     for(const scar of this.scars)scar.t+=dt;
     while(this.scars.length&&this.scars.at(-1).t>=coolingSeconds)this.scars.pop();
-    if(inOrbit&&auto&&dt>0&&(this.delay-=dt)<=0){
+    if(this.core>0&&inOrbit&&auto&&dt>0&&(this.delay-=dt)<=0){
       // Preserve the former three-event cadence, replacing every second hit with a flyby.
       const phase=this.turn++%6;
       this.automatic(phase===0);
@@ -312,7 +334,11 @@ export class Showers {
       const u=s.u;
       s.time+=dt;
       const f=clamp(s.time/s.duration),after=Math.max(0,s.time-s.duration);
-      if(s.impact)s.end.copy(s.q).applyQuaternion(this.surface.quaternion);
+      if(s.impact&&!s.landed){
+        this.waterCycle.sample(supply,this.scars);
+        s.contact=this.map.surfaceRadius(s.q,this.scars,this.waterCycle.sea,age);
+        s.end.copy(s.q).applyQuaternion(this.surface.quaternion).multiplyScalar(s.contact);
+      }
       const a=f*(.76+.24*f);
       s.trail.position.lerpVectors(s.start,s.end,a);
       u.axis.value.subVectors(s.start,s.end).normalize();
@@ -325,13 +351,28 @@ export class Showers {
       if(f>=1&&s.impact){
         if(!s.landed){
           s.landed=true;
-          this.escape.launch(s.end,u.size.value/.047);
+          const normal=s.end.clone().normalize(),scale=u.size.value/.047;
+          this.escape.launch(normal,scale,.09,s.contact);
+          this.remnants.add(normal,scale,s.contact);
+          if(s.manual&&scale>3.25){
+            const penetration=ease(.06,.24,1-s.contact);
+            this.core=Math.max(0,this.core-(.25+.135*penetration)*(scale/4)**2);
+            if(this.core===0){
+              this.rupture=0;
+              this.remnants.add(null,1,1,7317);
+              this.pending.length=0;
+              for(const other of this.slots)if(other!==s&&!other.landed){
+                other.active=other.trail.visible=other.hit.visible=false;
+              }
+            }
+          }
           // Reserve the impact history for player strikes during ambient showers.
           this.scars.unshift({n:s.q.clone(),radius:u.size.value*(s.manual?3.8:2.82),t:after,manual:s.manual});
+          this.waterCycle.impact(this.scars[0],supply,age,this.scars);
           this.map.stamp(this.scars[0]);
           if(s.manual)this.lastImpact=s.q.clone();
           this.revision++;
-          s.hit.position.copy(s.q);
+          s.hit.position.copy(s.q).multiplyScalar(s.contact);
           s.hit.quaternion.setFromUnitVectors(Z,s.q);
           const incoming=u.axis.value.clone().negate()
             .applyQuaternion(this.surface.quaternion.clone().invert())

@@ -45,7 +45,7 @@ footer .circle{order:2}
 .eq i{height:var(--h);width:2px;border-radius:4px;background:#a1eaff;animation:beat .85s ease-in-out infinite alternate;animation-delay:var(--d)}
 .quiet i{animation:none;height:3px}
 @keyframes beat{to{height:18%}}
-#layer{display:flex;align-items:center;justify-content:center;background:#0305158f;backdrop-filter:blur(12px);padding:18px;animation:enter .28s ease-out;touch-action:pan-y;overflow:auto}
+#layer{z-index:10;display:flex;align-items:center;justify-content:center;background:#0305158f;backdrop-filter:blur(12px);padding:18px;animation:enter .28s ease-out;touch-action:pan-y;overflow:auto}
 @keyframes enter{from{opacity:0}to{opacity:1}}
 .card{position:relative;width:min(500px,100%);padding:clamp(24px,4vw,44px);margin:auto;border:1px solid var(--line);background:linear-gradient(145deg,#101931ed,#080b1cf7);box-shadow:0 20px 100px #0006;border-radius:18px;display:grid;gap:18px;animation:rise .36s ease-out}
 @keyframes rise{from{transform:translateY(14px)}}
@@ -129,7 +129,10 @@ input{accent-color:#9cecff;width:45%}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-.forge{position:absolute;top:50%;transform:translateY(-50%);left:var(--pad);width:clamp(220px,20vw,335px);background:linear-gradient(130deg,#0b1930db,#060a1da8);border:1px solid var(--line);backdrop-filter:blur(16px);padding:24px;border-radius:16px;display:grid;gap:20px;pointer-events:auto}
+.forge{z-index:2;max-height:calc(100dvh - 155px);overflow-y:auto;touch-action:pan-y;position:absolute;top:50%;transform:translateY(-50%);left:var(--pad);width:clamp(220px,20vw,335px);background:linear-gradient(130deg,#0b1930db,#060a1da8);border:1px solid var(--line);backdrop-filter:blur(16px);padding:24px;border-radius:16px;display:grid;gap:20px;pointer-events:auto}
+#coreState{color:#ffb88a}
+#coreState:empty{display:none}
+#toast{z-index:12}
 .forge h3{font-weight:400;letter-spacing:.03em;font-size:24px}
 .forge label{display:grid;gap:7px;font-size:14px;color:#dbeeff}
 .forge input{width:100%;margin:0;cursor:pointer}

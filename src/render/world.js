@@ -21,7 +21,7 @@ class Universe {
     this.scene=scene;this.cam=cam;
     this.fx=new Optics(renderer);
     this.common=uniforms({
-      tm:0,seed:13.74,age:4,water:.5,life:1,dawn:.52,orchid:0,azure:0,nearGround:0,
+      tm:0,seed:13.74,age:4,water:.5,vapor:0,life:1,dawn:.52,orchid:0,azure:0,nearGround:0,
       lightDir:new T.Vector3(),detail:2,system:0,motion:1,
       res:new T.Vector2(),drift:new T.Vector2(),volume:makeNoise()
     });
@@ -33,6 +33,7 @@ class Universe {
     this.system=solarSystem(scene,this.common,this.planet.root);
     const host=this.system.bodies[HOME].holder;
     this.glint=glow(host,[2.24,1.32,.57],.936,9,1);
+    this.nova=glow(host,[3.1,1.21,.34],1.,11);
     this.corona=glow(host,[.22,.51,1.4],2.61,8);
     this.scars=[];
     this.showers=new Showers(host,this.planet.surface,this.common,this.scars);
@@ -41,12 +42,25 @@ class Universe {
     for(const s of this.showers.slots){
       for(const group of [s.trail,s.hit])group.traverse(obj=>obj.layers.set(1));
     }
-    const horizon=new T.Mesh(new T.SphereGeometry(.90,64,32),new T.MeshBasicMaterial({colorWrite:false}));
+    // Occlude the overlay with the actual deformed surface, including deep pits.
+    const horizon=new T.Mesh(this.planet.body.geometry,new T.MeshBasicMaterial({colorWrite:false}));
     horizon.layers.set(2);
-    this.planet.root.add(horizon);
+    this.planet.surface.add(horizon);
     const surfaceUniforms=this.planet.body.material.uniforms;
+    surfaceUniforms.aridMap={value:this.showers.map.dryTexture};
     surfaceUniforms.relief={value:this.showers.map.texture};
-    for(const key of ['scarRows','scarCount','weatherCount','objectLight','relief'])this.approach.local[key]=surfaceUniforms[key];
+    for(const key of ['scarRows','scarCount','weatherCount','objectLight','relief','aridMap'])this.approach.local[key]=surfaceUniforms[key];
+    // The render shader lifts water over submerged basins. Match it when
+    // Three raycasts the CPU mesh, without rebuilding relief on every frame.
+    const body=this.planet.body;
+    body.getVertexPosition=(index,out)=>{
+      out.fromBufferAttribute(body.geometry.attributes.position,index);
+      if(out.lengthSq()<.999999){
+        out.normalize();
+        out.multiplyScalar(this.showers.map.surfaceRadius(out,this.scars,this.common.water.value,this.look));
+      }
+      return out;
+    };
     this.ray=new T.Raycaster();
     this.pointer=new T.Vector2();
     this.proj=new T.Vector3();
@@ -59,6 +73,7 @@ class Universe {
   }
   get viewName(){return this.target===3?viewName(this.zoom,this.look):this.zoom<.1?'Solar system':worlds[this.target].name}
   navigate(value){
+    if(this.showers.core===0&&this.target===HOME)value=Math.min(.36,value);
     if(this.target!==HOME&&value>.407){
       this.from=this.target=HOME;this.swap=1;
       this.zoom=.27;
@@ -101,9 +116,11 @@ class Universe {
     });
   }
   aim(x,y,w,h){
+    if(this.showers.core===0)return null;
     this.pointer.set(2*x/w-1,1-2*y/h);
     this.ray.setFromCamera(this.pointer,this.cam);
-    const hit=this.ray.intersectObject(this.planet.body,false)[0];
+    const body=this.planet.body;
+    const hit=this.ray.intersectObject(body,false)[0];
     return hit?this.planet.surface.worldToLocal(hit.point).normalize():null;
   }
   cityStrike(x,y,w,h,scale=1){
@@ -162,6 +179,11 @@ class Universe {
     this.menuFade=damp(this.menuFade,menu&&!v.hidden?1:0,4.2,speed);
     if(menu)this.goal=tall?.305:mix(.318,.349,ease(1.13,1.67,w/h));
     if(end)this.goal=tall?.291:.337;
+    if(this.showers.core===0&&this.target===HOME){
+      const recoil=mix(.34,.245,ease(.25,2.3,this.showers.rupture));
+      this.goal=Math.min(this.goal,this.showers.rupture<5?recoil:.34);
+      this.zoom=Math.min(this.zoom,.44);
+    }
     moveLens(this,dt,motion);
     const z=this.zoom;
     const sys=1-ease(.09,.235,z);
@@ -191,7 +213,7 @@ class Universe {
       const b=this.system.bodies[this.target].sphere;
       b.rotation.x=this.tilt;
     }
-    this.system.tick({time:this.time,orbit:this.orbit,dt,system:sys,lock,swap,from:this.from,target:this.target,zoom:z,solidity});
+    this.system.tick({time:this.time,orbit:this.orbit,dt,system:sys,lock,swap,from:this.from,target:this.target,zoom:z,solidity:solidity*(1-ease(.6,3,this.showers.rupture))});
     if(this.target!==HOME){
       const b=this.system.bodies[this.target].sphere;
       b.rotation.y+=this.yaw;
@@ -212,7 +234,6 @@ class Universe {
     common.tm.value=this.time*(motion?1:.3);
     common.seed.value=v.seed;
     common.age.value=this.look;
-    common.water.value=v.water;
     common.life.value=v.life;
     common.orchid.value=v.orchid;
     common.azure.value=v.azure;
@@ -225,11 +246,16 @@ class Universe {
     this.sky(this.cam,dt);
     this.seedDisc(this.look,z);
     const local=this.target===HOME&&this.swap===1&&z>.19&&z<.524&&solidity>.96&&this.look>.77;
-    this.showers.tick(dt,local,mode!=='end'&&!v.skipShowers&&motion,v.onSound);
+    this.showers.tick(dt,local,mode!=='end'&&!v.skipShowers&&motion,v.onSound,v.water,this.look);
+    const cycle=this.showers.waterCycle;
+    cycle.sample(v.water,this.scars);
+    common.water.value=cycle.sea;
+    common.vapor.value=cycle.cloud;
     this.approach.impacts.tick(dt,(point,scale)=>{
       const normal=point.clone();
       normal.z+=200000;
       this.showers.escape.launch(normal.normalize(),scale,1.6);
+      this.showers.remnants.add(normal,scale);
       this.approach.shadowValid=false;
       this.showers.revision++;
       v.onSound?.('crater');
@@ -238,7 +264,12 @@ class Universe {
       this.showers.map.deform(p.body.geometry);
       this.reliefRevision=this.showers.revision;
     }
-    p.tick({hero:+menu,zoom:z,age:this.look,rings:v.rings,scars:this.scars,cityHits:this.approach.impacts.damage.hits});
+    const rupture=this.showers.rupture;
+    p.root.visible=rupture<2.65;
+    this.nova.visible=rupture>=0&&rupture<6;
+    this.nova.scale.setScalar(1+7*ease(.15,2.7,rupture));
+    this.nova.material.uniforms.opacity.value=5*ease(0,.74,rupture)*(1-ease(.74,5.2,rupture));
+    p.tick({core:this.showers.core,rupture,hero:+menu,zoom:z,age:this.look,rings:v.rings,scars:this.scars,cityHits:this.approach.impacts.damage.hits});
     // Tangent point of a unit sphere as seen by the perspective camera.
     const dist=this.cam.position.length();
     const tangent=1/Math.max(dist,1.1);
@@ -247,6 +278,7 @@ class Universe {
     this.glint.position.z=tangent+.023;
     this.corona.position.copy(this.glint.position);
     const flare=mix(.41,1,ease(0,1,this.look))*(1-ease(.38,.49,z))*(1-sys)*solidity*(1.1-.74*Math.abs(sun.z));
+    this.glint.visible=this.corona.visible=rupture<2.65;
     this.glint.material.uniforms.opacity.value=flare*(1.1+.081*Math.sin(this.time*1.6));
     this.corona.material.uniforms.opacity.value=.74*flare;
     this.brightness=damp(this.brightness,play?.79:1.,3,speed);
@@ -263,7 +295,7 @@ class Universe {
       play:+play,tunnel:Math.abs(this.speed)*1.41,wake:v.wave,bloom:.32
     },renderer=>{
       this.approach.render(renderer,()=>{
-        if(!this.showers.escape.streams.length&&!this.showers.slots.some(s=>s.active))return;
+        if(!this.showers.remnants.count&&!this.showers.escape.streams.length&&!this.showers.slots.some(s=>s.active))return;
         const cam=this.effectCam.copy(this.cam);
         // Match the rebased camera's near and far planes in planetary units.
         cam.projectionMatrix.copy(this.approach.cam.projectionMatrix);

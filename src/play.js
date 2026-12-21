@@ -92,7 +92,7 @@ function round(a,label,ico,kind=''){
 const settingsBtn=()=>btn('settings','Settings','settings');
 const helpBtn=()=>btn('help','How to play','book');
 const fsBtn=()=>round('fullscreen','Full screen',document.fullscreenElement?'shrink':'full');
-let forgeLive=false;
+let forgeLive=false,freshStart=false;
 function home(){
   if(touring)stopTour();
   saveForge();
@@ -197,20 +197,44 @@ function back(){
   if(mode==='explore'){if(!showUI){showUI=true;explorerHUD()}else home()}
   if(mode==='menu'&&hiddenUI){hiddenUI=false;menu()}
 }
+function resetAstra(){
+  if(modal!=='resetAll')return;
+  // Block pagehide, visibility and frame autosaves before removing the keys.
+  const previous=freshStart;
+  freshStart=true;
+  try{
+    for(const key of ['forge','run','world','best','prefs','meteorTried'])
+      localStorage.removeItem('astra.v1.'+key);
+  }catch{
+    freshStart=previous;
+    toast('Could not clear local storage.');return;
+  }
+  checkpoint=unlocked=null;best=0;meteorTried=false;
+  forgeLive=touring=false;showUI=true;
+  collapse=-1;shake=age=0;held=aim=player=null;keys.clear();fingers.clear();
+  orbs=[];foes=[];trails=[];sparks=[];waves=[];labels=[];loops=[];meteors=[];
+  bolts=[];wisps=[];arcs=[];vortex=null;
+  Object.assign(cfg,{quality:2,motion:!matchMedia('(prefers-reduced-motion: reduce)').matches,
+    volume:.48,mute:false,assist:true,telemetry:false});
+  home();
+  if(universe)universe.showers.delay=25;
+  resize();
+  Sound.set(cfg.volume,cfg.mute);
+  toast('Astra reset. Your new world is ready.');
+}
 function action(a){
+  if(a==='resetAll'){panel('resetAll');return}
+  if(a==='eraseAstra'){resetAstra();return}
   Sound.start();Sound.fx('tap');
   switch(a){
-    case 'resetAll':panel('resetAll');return;
-    case 'eraseAstra':
-      if(modal!=='resetAll')return;
-      try{
-        for(const key of ['forge','run','world','best','prefs','meteorTried'])
-          localStorage.removeItem('astra.v1.'+key);
-      }catch{toast('Could not clear local storage.');return}
-      // Suppress the pagehide autosave while returning to a fresh game.
-      forgeLive=false;mode='menu';
-      window.location.reload();
-      return;
+    case 'rebuild':
+      if(universe?.showers.core!==0)return;
+      stopTour();held=null;collapse=-1;
+      universe.reset('explore');
+      universe.showers.reset();universe.approach?.impacts.restore([]);
+      universe.showers.delay=25;
+      run.seed=rand(1,50);water=.5;worldStage=4;bio=1;autoSpin=true;
+      saveForge();explorerHUD();toast('A new Astra has formed.');return;
     case 'fullscreen':
       (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Full screen unavailable'));return;
     case 'hide':hiddenUI=true;menu();return;
@@ -242,6 +266,7 @@ function action(a){
       saveForge();explorerHUD();return;
     }
     case 'impact':
+      if(universe?.showers.core===0){toast('Rebuild Astra first.');return}
       stopTour();
       tool=tool==='rotate'?'impact':'rotate';
       if(tool==='impact'){
@@ -253,6 +278,7 @@ function action(a){
       }
       explorerHUD();return;
     case 'collapse':
+      if(universe?.showers.core===0){action('rebuild');return}
       stopTour();
       if(collapse<0){
         universe?.focus(3);universe?.navigate(.34);
@@ -340,6 +366,7 @@ function showField(){
   vortex=null;bolts=[];guardian=1.6;barrier=0;pending=0;pulses=0;helperBeat=0;arcs=[];wisps=[];
 }
 function begin(data){
+  freshStart=false;
   saveForge();
   run=data?structuredClone(data):{stage:0,score:0,seed:rand(1,50),loops:0,genes:[]};
   run.food=0;
@@ -389,7 +416,7 @@ function finish(win){
 }
 let savedRevision=-1,forgeClock=0;
 function saveForge(){
-  if(!forgeLive||!universe||touring)return;
+  if(freshStart||!forgeLive||!universe||touring)return;
   const {showers,yaw,tilt,sunGoal}=universe;
   const state={seed:run.seed,genes:run.genes,origin:unlocked?.seed??null,
     water,bio,worldStage,autoSpin,yaw,tilt,sunGoal,damage:showers.snapshot(),
@@ -423,12 +450,13 @@ function loadForge(){
   savedRevision=universe?.showers.revision??-1;
 }
 function explore(){
+  freshStart=false;
   if(!forgeLive){showField();loadForge()}
   mode='explore';hiddenUI=false;showUI=true;fingers.clear();
   document.body.className='playing';
   $('menu').hidden=$('tools').hidden=$('foot').hidden=true;
   panel('');forgeOpen=W>=900&&H>570;
-  if(universe)universe.goal=.34;
+  if(universe)universe.goal=universe.showers.core===0 ? .245 : .34;
   saveForge();explorerHUD();
   if(!meteorTried)toast('Drag to rotate. Click Astra to launch a meteor.',6);
 }
@@ -445,6 +473,7 @@ function stopTour(){
   if(mode==='explore')explorerHUD();
 }
 function startTour(){
+  if(universe?.showers.core===0)return;
   if(!universe)return;
   saveForge();
   touring=true;tourTime=0;lastTour=-1;collapse=-1;forgeOpen=false;
@@ -456,6 +485,7 @@ function startTour(){
 function fly(i){
   stopTour();tool='rotate';
   if(!universe)return;
+  if(i>=2&&universe.showers.core===0){toast('Rebuild Astra first.');return}
   if(i===0)forgeOpen=false;
   if(i>=2){
     if(i===3){universe.azimuth=0;toast('Click a building or street to strike it. Drag to look around.',4)}
@@ -504,8 +534,10 @@ function explorerHUD(){
   const range=(id,title,min,max,step,val)=>`<label>${title}<input type="range" min="${min}" max="${max}" step="${step}" id="${id}" value="${val}"></label>`;
   const bar=stops.map((v,i)=>btn('goto-'+i,['System','Orbit','Clouds','City'][i],['atom','orbit','cloud','city'][i],'stop')).join('');
   const labels=universe?World.worlds.map((v,i)=>btn('body-'+i,v.name,'','body-name')).join(''):'';
+  const broken=universe?.showers.core===0;
   const tools=`<div class="forge-tools">
-    ${btn('tour',touring?'Stop tour':'Take a tour',touring?'pause':'play',touring?'active pill':'pill')}
+    ${broken?btn('rebuild','Rebuild Astra','atom','pill'):''}
+    ${broken?'':btn('tour',touring?'Stop tour':'Take a tour',touring?'pause':'play',touring?'active pill':'pill')}
     ${round('ui','Hide controls · H','eye')}
     ${fsBtn()}
   </div>`;
@@ -514,17 +546,17 @@ function explorerHUD(){
     <div class="vitals">
       ${round('home','Main menu','close')}
       ${round('forge','World Forge','sliders',forgeOpen?'selected':'')}
-      <div class="heading"><span class="stat" id="ageName">${eras[Math.round(worldStage)][0]}</span><strong id="lensName"></strong></div>
+      <div class="heading"><span class="stat" id="ageName">${eras[Math.round(worldStage)][0]}</span><strong id="lensName"></strong><span class="stat" id="coreState"></span></div>
     </div>
     ${tools}
     <div id="labels" hidden>${labels}</div>
     ${forgeOpen?`<div class="forge">
       <h3>World Forge</h3>
       ${range('age','Time',0,4,.01,worldStage)}
-      ${range('water','Sea level',0,100,1,water*100)}
+      ${range('water','<span>Water supply <span id="oceanState" style="float:right;color:#90e4ff"></span></span>',0,100,1,water*100)}
       ${range('bio','Civilization',0,100,1,bio*100)}
-      ${btn('collapse','Big crunch','atom','minor')}
-      <small>Collapse this world to birth another.</small>
+      ${broken?'':btn('collapse','Big crunch','atom','minor')}
+      ${broken?'':'<small>Collapse this world to birth another.</small>'}
       ${btn('resetAll','Reset everything','','minor')}
     </div>`:''}
     <div class="forge-bottom">
@@ -546,7 +578,15 @@ function explorerHUD(){
 function updateForge(){
   if(!showUI||!universe||mode!=='explore')return;
   const u=universe,z=u.zoom,labels=$('labels'),el=$('lensName');
-  $('lastImpact').hidden=!u.showers.lastImpact;
+  if(forgeOpen&&u.showers.waterCycle){
+    const state=$('oceanState'),sea=u.showers.waterCycle.sea;
+    const label=worldStage<2?'':sea<.005?'Arid':'Sea '+Math.round(100*sea)+'%';
+    if(state&&state.textContent!==label)state.textContent=label;
+  }
+  const core=u.showers.core??1;
+  const coreLabel=u.target!==3?'':core===0?'Core shattered':core<1?'Core '+Math.ceil(core*100)+'%':'';
+  if($('coreState').textContent!==coreLabel)$('coreState').textContent=coreLabel;
+  $('lastImpact').hidden=!u.showers.lastImpact||core===0;
   if(el.textContent!==u.viewName)el.textContent=u.viewName;
   const bodies=u.screenLabels(W,H);
   labels.hidden=!bodies.length;
@@ -564,7 +604,7 @@ function updateForge(){
   for(const [i,el] of [...$('hud').querySelectorAll('.stop')].entries()){
     el.classList.toggle('active',nearest===i);
   }
-  const hint=touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Drag to rotate · Click to strike · Hold 2s to charge':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
+  const hint=core===0&&u.target===3?'Rebuild Astra to start again':touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Drag to rotate · Click to strike · Hold 2s to charge':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
   if($('exploreHint').textContent!==hint)$('exploreHint').textContent=hint;
 }
 function drawCharge({x,y},ms){
@@ -712,7 +752,7 @@ field.addEventListener('pointerdown',e=>{
     }
   }
   held={id:e.pointerId,x:e.clientX,y:e.clientY,right:e.button===2};
-  if(!enteringForge&&mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
+  if(universe?.showers.core!==0&&!enteringForge&&mode==='explore'&&e.button===0&&!e.shiftKey&&collapse<0&&universe?.target===3&&
     universe.zoom>=.15&&(universe.zoom<=.56||universe.zoom>=.81)&&worldStage>=.7){
     held.canStrike=true;
     held.started=performance.now();
@@ -1154,10 +1194,19 @@ function drawWorld(dt){
     onSound:type=>{Sound.fx(type);if(type==='crater')shake=.22},
     shake:shake*rand(-.016,.016),wave:0
   };
+  const hadCore=universe?.showers.core>0;
   if(!universe?.render(scene)){
     camera.stage=scene.age;camera.radius=menu?.39:.32;camera.glow=menu?1:.78;
     camera.x=menu?.72:.5;camera.y=.5;
     fallback();starlight(menu);
+  }
+  if(hadCore&&universe.showers.core===0&&forgeLive){
+    held=null;shake=.83;Sound.fx('boom');
+    if(view){
+      stopTour();forgeOpen=false;showUI=true;
+      universe.focus(3);universe.navigate(.245);explorerHUD();
+      announce('Astra shattered','Core collapse',3);
+    }
   }
   if(forgeLive&&universe&&!touring){
     forgeClock+=dt;
