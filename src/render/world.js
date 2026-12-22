@@ -39,9 +39,6 @@ class Universe {
     this.showers=new Showers(host,this.planet.surface,this.common,this.scars);
     // Orbital debris needs the local terrain depth buffer while descending.
     this.effectCam=new T.PerspectiveCamera();
-    for(const s of this.showers.slots){
-      for(const group of [s.trail,s.hit])group.traverse(obj=>obj.layers.set(1));
-    }
     // Occlude the overlay with the actual deformed surface, including deep pits.
     const horizon=new T.Mesh(this.planet.body.geometry,new T.MeshBasicMaterial({colorWrite:false}));
     horizon.layers.set(2);

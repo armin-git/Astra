@@ -29,18 +29,49 @@ test('one automatic strike per six passes',()=>{
   assert.equal(events.length,12);
 });
 
-test('rapid fire never replaces airborne debris with a new strike',()=>{
+test('rapid fire launches immediately even during seven active blasts and an automatic pass',()=>{
   const swarm=new Showers(new Group(),new Group(),{},[]);
   const n=new Vector3(0,0,1);
-  for(const slot of swarm.slots)swarm.launch(n,true);
+  const original=Array.from({length:7},()=>swarm.launch(n,true));
   swarm.tick(2,true,false);
-  swarm.launch(new Vector3(1,0,0),true);
-  assert.ok(swarm.slots.every(s=>s.dust.cloud.visible&&s.q.equals(n)));
-  assert.equal(swarm.pending.length,1);
-  swarm.tick(12,true,false);
-  swarm.tick(1.2,true,false);
-  assert.equal(swarm.pending.length,0);
+  assert.ok(swarm.automatic(false).active);
+  const shots=Array.from({length:32},(_,i)=>swarm.launch(new Vector3(1,0,0),true,i===31?2:1));
+  assert.equal(new Set(shots).size,32);
+  assert.ok(shots.every(s=>s.active&&!s.landed&&s.trail.visible&&s.time===0));
+  for(const s of shots)for(const root of [s.trail,s.hit])root.traverse(obj=>assert.ok(obj.layers.isEnabled(1)));
+  swarm.tick(.5,false,false);
+  assert.ok(shots.every(s=>s.trail.visible&&!s.landed));
+  swarm.tick(.7,true,false);
+  assert.ok(original.every(s=>s.dust.cloud.visible&&s.q.equals(n)));
+  assert.ok(shots.every(s=>s.landed&&s.hit.visible&&s.dust.cloud.visible));
+  assert.equal(swarm.scars.length,39);
+  assert.equal(swarm.scars[0].radius,.047*2*3.8);
   assert.equal(swarm.lastImpact.x,1);
+});
+
+test('finished effects are reused, then released without losing the crater or escape stream',()=>{
+  const host=new Group(),surface=new Group(),swarm=new Showers(host,surface,{},[]);
+  const n=new Vector3(0,0,1);
+  const shot=swarm.launch(n,true);
+  swarm.tick(14,true,false);
+  assert.equal(swarm.launch(n,true),shot);
+  swarm.tick(14,true,false);
+  const stream=swarm.escape.streams[0];
+  let disposed=0;
+  shot.stone.geometry.addEventListener('dispose',()=>disposed++);
+  shot.dust.cloud.material.addEventListener('dispose',()=>disposed++);
+  swarm.tick(16,false,false);
+  assert.equal(disposed,2);
+  assert.equal(swarm.slots.length,0);
+  assert.equal(shot.hit.parent,null);
+  assert.equal(shot.trail.parent,null);
+  assert.equal(swarm.scars.length,2);
+  assert.equal(swarm.escape.streams[0],stream);
+  const fresh=swarm.launch(n,true);
+  assert.notEqual(fresh,shot);
+  swarm.reset();
+  assert.equal(fresh.trail.parent,null);
+  assert.equal(swarm.slots.length,0);
 });
 
 for(const city of [true,false])test((city?'City':'Orbit')+' emits 999 extra batches and retires them',()=>{

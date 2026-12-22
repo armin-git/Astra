@@ -225,15 +225,29 @@ function projectile(host,surface,common){
   const fire=glow(hit,[2.,.33,.05],.36,11);
   fire.position.z=.058;
   trail.visible=hit.visible=false;
-  return {u,trail,hit,stone,halo,blast,fire,dust:ejectaField(hit,u),active:false,start:new T.Vector3(),end:new T.Vector3(),q:new T.Vector3()};
+  const dust=ejectaField(hit,u);
+  // Include dynamically created effects in the terrain depth pass during zoom.
+  for(const root of [trail,hit])root.traverse(obj=>obj.layers.set(1));
+  return {u,trail,hit,stone,halo,blast,fire,dust,active:false,idle:0,start:new T.Vector3(),end:new T.Vector3(),q:new T.Vector3()};
 }
 
-// Fixed pool bounds memory use even when a whole swarm is launched by hand.
+function disposeProjectile(s){
+  for(const root of [s.trail,s.hit]){
+    root.removeFromParent();
+    root.traverse(obj=>{
+      obj.geometry?.dispose();
+      obj.material?.dispose();
+    });
+  }
+  s.active=s.trail.visible=s.hit.visible=false;
+}
+
 export class Showers {
   constructor(host,surface,common,scars){
     this.escape=new EscapeStreams(host);
     this.remnants=new Remnants(host,common,surface);
-    this.slots=Array.from({length:7},()=>projectile(host,surface,common));
+    this.slots=[];
+    this.createProjectile=()=>projectile(host,surface,common);
     this.scars=scars;
     this.map=new ImpactMap();
     this.waterCycle=new Hydrosphere();
@@ -284,10 +298,10 @@ export class Showers {
     this.remnants.reset();
     this.core=1;this.rupture=-1;this.cooling=false;
     this.waterCycle.reset();
-    this.pending=[];
     this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++;
-    for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
-    this.turn=0;this.cursor=0;this.delay=1.35;
+    for(const s of this.slots)disposeProjectile(s);
+    this.slots.length=0;
+    this.turn=0;this.delay=1.35;
   }
   reform(){
     const {sim,view}=this.remnants;
@@ -304,11 +318,12 @@ export class Showers {
   }
   launch(q=null,manual=false,scale=1){
     if(this.core<=0)return;
-    const s=this.slots.find(slot=>!slot.active);
+    let s=this.slots.find(slot=>!slot.active);
     if(!s){
-      if(manual)this.pending.push([q?.clone(),manual,scale]);
-      return;
+      s=this.createProjectile();
+      this.slots.push(s);
     }
+    s.idle=0;
     const u=s.u;
     const r=this.rnd,sign=r()>.5?1:-1;
     const size=manual?.047*scale:q?.025+r()*.009:.009+r()*.015;
@@ -355,7 +370,14 @@ export class Showers {
     this.escape.tick(dt,this.core===0);
     if(this.rupture>=0)this.rupture+=dt;
     this.remnants.tick(dt);
-    while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
+    // Keep recently finished effects reusable, then free memory after a burst.
+    for(let i=this.slots.length-1;i>=0;i--){
+      const s=this.slots[i];
+      if(!s.active&&(s.idle+=dt)>15){
+        disposeProjectile(s);
+        this.slots.splice(i,1);
+      }
+    }
     for(const scar of this.scars)scar.t+=dt;
     while(this.scars.length&&this.scars.at(-1).t>=coolingSeconds)this.scars.pop();
     if(this.core>0&&inOrbit&&auto&&dt>0&&(this.delay-=dt)<=0){
@@ -396,7 +418,6 @@ export class Showers {
             if(this.core===0){
               this.cooling=false;this.rupture=0;
               this.remnants.breakApart(Math.floor(Math.random()*2147483647));
-              this.pending.length=0;
               for(const other of this.slots)if(other!==s&&!other.landed){
                 other.active=other.trail.visible=other.hit.visible=false;
               }

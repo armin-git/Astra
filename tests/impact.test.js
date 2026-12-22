@@ -75,10 +75,7 @@ test('Orbit, terrain transition, tour reset and reload preserve more than ten si
   const h=s.map.height(center);
   const before=s.revision;
   for(let i=0;i<14;i++)strike(s,new T.Vector3(Math.cos(i),Math.sin(i),0));
-  assert.ok(s.scars.length>0);
-  // Allow queued strikes to land before measuring the age of the newest crater.
-  for(let i=0;i<30&&s.pending.length;i++)s.tick(1.2,false,false);
-  assert.equal(s.pending.length,0);
+  assert.ok(s.slots.filter(slot=>slot.active).length>7);
   assert.equal(s.revision-before,14);
   assert.equal(s.scars.length,15);
   s.tick(20,false,false);
