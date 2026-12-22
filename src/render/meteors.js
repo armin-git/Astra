@@ -225,7 +225,7 @@ export class Showers {
     this.reset();
   }
   snapshot(){
-    return {version:2,core:this.core,rupture:this.rupture,rocks:this.remnants.snapshot(),
+    return {version:2,cooling:this.cooling,delay:this.delay,core:this.core,rupture:this.rupture,rocks:this.remnants.snapshot(),
       dry:this.map.encodeDry(),loss:this.waterCycle.loss,last:this.lastImpact?.toArray(),archive:this.map.encode(),hits:this.scars.map(s=>({
       point:s.n.toArray(),radius:s.radius,manual:s.manual,escaped:s.escaped,condensate:s.condensate,initialSea:s.initialSea,at:Date.now()-1000*s.t
     }))};
@@ -235,6 +235,8 @@ export class Showers {
     if(data?.version===2)this.map.restore(data.archive,data.dry);
     this.waterCycle.reset(data?.loss);
     this.core=Number.isFinite(data?.core)?clamp(data.core):1;
+    this.cooling=this.core>0&&data?.cooling===true;
+    if(this.cooling&&Number.isFinite(data.delay))this.delay=clamp(data.delay,0,45);
     this.rupture=this.core===0?Math.max(0,Number.isFinite(data.rupture)?data.rupture:20):-1;
     this.remnants.restore(data?.rocks,this.core===0);
     if(Array.isArray(data?.last)&&data.last.length===3&&data.last.every(Number.isFinite))
@@ -258,13 +260,29 @@ export class Showers {
   reset(keep=false){
     if(keep)return;
     this.escape.clear();
+    this.resetSurface();
+  }
+  resetSurface(){
     this.remnants.reset();
-    this.core=1;this.rupture=-1;
+    this.core=1;this.rupture=-1;this.cooling=false;
     this.waterCycle.reset();
     this.pending=[];
     this.scars.length=0;this.lastImpact=null;this.map.clear();this.revision++;
     for(const s of this.slots)s.active=s.trail.visible=s.hit.visible=false;
     this.turn=0;this.cursor=0;this.delay=1.35;
+  }
+  reform(){
+    const {sim,view}=this.remnants;
+    if(this.core!==0||!sim?.ready)return null;
+    const ice=sim.largest.ice/sim.largest.mass;
+    // Escaping streams are already independent of the old planet.
+    this.resetSurface();
+    this.remnants.after=sim;
+    this.remnants.view=view;
+    this.remnants.tick(0);
+    this.cooling=true;
+    this.delay=45;
+    return {seed:1+49*((sim.seed*0.61803398875)%1),water:clamp(.19+1.65*ice,.19,.76)};
   }
   launch(q=null,manual=false,scale=1){
     if(this.core<=0)return;
@@ -316,9 +334,9 @@ export class Showers {
     return this.launch(n);
   }
   tick(dt,inOrbit,auto,sound,supply=.5,age=4){
-    this.escape.tick(dt);
+    this.escape.tick(dt,this.core===0);
     if(this.rupture>=0)this.rupture+=dt;
-    this.remnants.tick(dt,this.rupture);
+    this.remnants.tick(dt);
     while(this.pending.length&&this.slots.some(s=>!s.active))this.launch(...this.pending.shift());
     for(const scar of this.scars)scar.t+=dt;
     while(this.scars.length&&this.scars.at(-1).t>=coolingSeconds)this.scars.pop();
@@ -358,8 +376,8 @@ export class Showers {
             const penetration=ease(.06,.24,1-s.contact);
             this.core=Math.max(0,this.core-(.25+.135*penetration)*(scale/4)**2);
             if(this.core===0){
-              this.rupture=0;
-              this.remnants.add(null,1,1,7317);
+              this.cooling=false;this.rupture=0;
+              this.remnants.breakApart(Math.floor(Math.random()*2147483647));
               this.pending.length=0;
               for(const other of this.slots)if(other!==s&&!other.landed){
                 other.active=other.trail.visible=other.hit.visible=false;

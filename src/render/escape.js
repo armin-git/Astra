@@ -5,7 +5,7 @@ import {add,shader} from './common.js';
 // unbound orbit. Solve the hyperbolic time equation from the impact point.
 const vertex=`
 uniform vec3 planetOffset;
-uniform float clockTime,seedValue,launchSpan,contact;
+uniform float releaseAt,clockTime,seedValue,launchSpan,contact;
 varying vec4 tint;
 void main(){
   float id=float(gl_VertexID/4);
@@ -18,6 +18,8 @@ void main(){
   // Spread in orbital period stretches the fan into a ring before reentry.
   if(int(id)%12==0){
     if(tail>0.){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
+    float flight=max(0.,t-releaseAt);
+    t=min(t,releaseAt);
     float heading=seedValue+.068*(r.y-.5);
     vec3 tangent=vec3(cos(heading),sin(heading),0.);
     float a=1.19+.37*r.z;
@@ -27,6 +29,7 @@ void main(){
     float phase=rate*t;
     float radius=mix(contact,1.,smoothstep(0.,1.,t))+altitude*(1.-.16*cos(phase))-.06*smoothstep(end-2.,end,t);
     vec3 p=planetOffset+radius*(vec3(0.,0.,cos(phase))+tangent*sin(phase));
+    p+=flight*radius*rate*(tangent*cos(phase)-vec3(0.,0.,sin(phase)));
     vec4 eye=modelViewMatrix*vec4(p,1.);
     gl_Position=projectionMatrix*eye;
     gl_PointSize=clamp((1.4+2.9*r.x)*sqrt(5./max(.1,-eye.z)),1.3,7.);
@@ -73,7 +76,7 @@ export class EscapeStreams{
     const geo=new T.BufferGeometry();
     // Each head has three samples of its recent trajectory.
     geo.setAttribute('position',new T.BufferAttribute(new Uint8Array(count*4*3),3));
-    const u={contact:{value:contact},launchSpan:{value:launchSpan},planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
+    const u={releaseAt:{value:1e6},contact:{value:contact},launchSpan:{value:launchSpan},planetOffset:{value:new T.Vector3()},clockTime:{value:0},seedValue:{value:Math.random()*97}};
     const points=new T.Points(geo,shader(u,fragment,add,vertex));
     points.layers.set(1);
     points.frustumCulled=false;points.renderOrder=10;
@@ -86,9 +89,11 @@ export class EscapeStreams{
     points.userData.inverse=points.quaternion.clone().invert();
     this.streams.push(points);
   }
-  tick(dt){
+  tick(dt,broken=false){
     for(let i=this.streams.length-1;i>=0;i--){
       const p=this.streams[i];
+      const u=p.material.uniforms;
+      if(broken&&u.releaseAt.value>540)u.releaseAt.value=u.clockTime.value;
       if(p.parent!==this.host){
         p.material.uniforms.planetOffset.value.subVectors(this.host.position,p.position).applyQuaternion(p.userData.inverse);
       }

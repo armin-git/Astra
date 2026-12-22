@@ -378,7 +378,7 @@ function action(a){
       saveForge();explorerHUD();return;
     }
     case 'impact':
-      if(universe?.showers.core===0){toast('Rebuild Astra first.');return}
+      if(universe?.showers.core===0){toast('Wait for a new world to form or choose Rebuild now.');return}
       stopTour();
       tool=tool==='rotate'?'impact':'rotate';
       if(tool==='impact'){
@@ -417,10 +417,13 @@ document.addEventListener('click',e=>{
   else if(e.target===$('layer'))back();
 });
 document.addEventListener('input',e=>{const el=e.target;
-  if(el.id==='age')worldStage=Number(el.value);
+  if(el.id==='age'){
+    worldStage=Number(el.value);
+    if(universe)universe.showers.cooling=false;
+  }
   if(el.id==='water')water=el.value/100;
   if(el.id==='bio')bio=el.value/100;
-  if(mode==='explore'){$('ageName').textContent=eras[Math.round(worldStage)][0];saveForge()}
+  if(mode==='explore'&&$('ageName')&&universe?.showers.core!==0){$('ageName').textContent=eras[Math.round(worldStage)][0];saveForge()}
   if(e.target.id==='volume'){cfg.volume=e.target.value/100;pref()}});
 document.addEventListener('fullscreenchange',()=>{if(mode==='menu')menu();if(mode==='explore')explorerHUD();if(modal)panel(modal)});
 window.addEventListener('resize',resize);
@@ -567,10 +570,10 @@ function explore(){
   mode='explore';hiddenUI=false;showUI=true;fingers.clear();
   document.body.className='playing';
   $('menu').hidden=$('tools').hidden=$('foot').hidden=true;
-  panel('');forgeOpen=W>=900&&H>570;
+  panel('');forgeOpen=universe?.showers.core!==0&&W>=900&&H>570;
   if(universe)universe.goal=universe.showers.core===0 ? .245 : .34;
   saveForge();explorerHUD();
-  if(!meteorTried)toast('Drag to rotate. Click Astra to launch a meteor.',6);
+  if(!meteorTried&&universe?.showers.core!==0)toast('Drag to rotate. Click Astra to launch a meteor.',6);
 }
 let meteorTried=load('meteorTried',false);
 const stops=World.views?.map(v=>v[1])||[0,.34,.635,.958];
@@ -597,7 +600,10 @@ function startTour(){
 function fly(i){
   stopTour();tool='rotate';
   if(!universe)return;
-  if(i>=2&&universe.showers.core===0){toast('Rebuild Astra first.');return}
+  if(i>=2&&universe.showers.core===0){toast('Wait for a new world to form or choose Rebuild now.');return}
+  if(i===1&&universe.showers.core===0){
+    universe.focus(3);universe.navigate(.245);explorerHUD();return;
+  }
   if(i===0)forgeOpen=false;
   if(i>=2){
     if(i===3){universe.azimuth=0;toast('Click a building or street to strike it. Drag to look around.',4)}
@@ -612,7 +618,7 @@ function zoomBy(ds){
   let z=clamp(universe.goal+ds,0,1);
   if(mode==='explore'&&universe.target!==3&&z>.405){
     z=.405;
-    if(toastTime<=0)toast('Choose Clouds or City to descend on Astra');
+    if(toastTime<=0&&universe.showers.core!==0)toast('Choose Clouds or City to descend on Astra');
   }
   if(mode==='explore'&&forgeOpen&&(z<.2||z>.49)){forgeOpen=false;explorerHUD()}
   universe.navigate(z);
@@ -644,11 +650,11 @@ function explorerHUD(){
   const el=$('hud');
   el.hidden=false;el.className='exploring';
   const range=(id,title,min,max,step,val)=>`<label>${title}<input type="range" min="${min}" max="${max}" step="${step}" id="${id}" value="${val}"></label>`;
-  const bar=stops.map((v,i)=>btn('goto-'+i,['System','Orbit','Clouds','City'][i],['atom','orbit','cloud','city'][i],'stop')).join('');
-  const labels=universe?World.worlds.map((v,i)=>btn('body-'+i,v.name,'','body-name')).join(''):'';
   const broken=universe?.showers.core===0;
+  const bar=stops.slice(0,broken?2:4).map((v,i)=>btn('goto-'+i,['System',broken?'Debris':'Orbit','Clouds','City'][i],['atom','orbit','cloud','city'][i],'stop')).join('');
+  const labels=universe?World.worlds.map((v,i)=>btn('body-'+i,broken&&i===3?'Debris':v.name,'','body-name')).join(''):'';
   const tools=`<div class="forge-tools">
-    ${broken?btn('rebuild','Rebuild Astra','atom','pill'):''}
+    ${broken?btn('rebuild','Rebuild now','atom','pill'):''}
     ${broken?'':btn('tour',touring?'Stop tour':'Take a tour',touring?'pause':'play',touring?'active pill':'pill')}
     ${round('ui','Hide controls · H','eye')}
     ${fsBtn()}
@@ -657,29 +663,30 @@ function explorerHUD(){
   el.innerHTML=`
     <div class="vitals">
       ${round('home','Main menu','close')}
-      ${round('forge','World Forge','sliders',forgeOpen?'selected':'')}
-      <div class="heading"><span class="stat" id="ageName">${eras[Math.round(worldStage)][0]}</span><strong id="lensName"></strong><span class="stat" id="coreState"></span></div>
+      ${broken?'':round('forge','World Forge','sliders',forgeOpen?'selected':'')}
+      <div class="heading"><span class="stat" id="ageName">${broken?'Accretion':eras[Math.round(worldStage)][0]}</span><strong id="lensName"></strong><span class="stat" id="coreState"></span></div>
     </div>
     ${tools}
     <div id="labels" hidden>${labels}</div>
-    ${forgeOpen?`<div class="forge">
+    ${forgeOpen&&!broken?`<div class="forge">
       <h3>World Forge</h3>
       ${range('age','Time',0,4,.01,worldStage)}
       ${range('water','<span>Water supply <span id="oceanState" style="float:right;color:#90e4ff"></span></span>',0,100,1,water*100)}
       ${range('bio','Civilization',0,100,1,bio*100)}
-      ${broken?'':btn('collapse','Big crunch','atom','minor')}
-      ${broken?'':'<small>Collapse this world to birth another.</small>'}
+      ${btn('collapse','Big crunch','atom','minor')}
+      <small>Collapse this world to birth another.</small>
       ${btn('resetAll','Reset everything','','minor')}
     </div>`:''}
     <div class="forge-bottom">
       <div class="powers">
+        ${broken?`<div class="assembly"><span id="massReadout"></span><div><i id="massLine"></i></div></div>`:`
         <button class="pill ${tool==='impact'?'active':!meteorTried?'meteor-guide':''}" data-a="impact"
           aria-pressed="${tool==='impact'}" title="Click the planet or a city block to launch a meteor.">
           ${icon('bolt')}Meteor
         </button>
         ${round('sun','Change light','sun')}
         ${round('spin','Toggle rotation','globe',autoSpin?'selected':'')}
-        <button class="circle" id="lastImpact" data-a="lastImpact" title="Last impact" aria-label="Last impact" hidden>${icon('orbit')}</button>
+        <button class="circle" id="lastImpact" data-a="lastImpact" title="Last impact" aria-label="Last impact" hidden>${icon('orbit')}</button>`}
       </div>
       <div class="stops">${round('far','Zoom out','minus')}${bar}${round('near','Zoom in','plus')}</div>
       <div class="controls-note" id="exploreHint"></div>
@@ -696,10 +703,17 @@ function updateForge(){
     if(state&&state.textContent!==label)state.textContent=label;
   }
   const core=u.showers.core??1;
-  const coreLabel=u.target!==3?'':core===0?'Core shattered':core<1?'Core '+Math.ceil(core*100)+'%':'';
+  const sim=u.showers.remnants?.sim;
+  const coreLabel=u.target!==3?'':sim?sim.bodies.length+' fragments · '+sim.contacts+' collisions':core<1?'Core '+Math.ceil(core*100)+'%':'';
+  if(sim){
+    const label=sim.settled>0?'New core stabilizing':'Largest body · '+Math.floor(sim.fraction*100)+'% mass';
+    if($('massReadout').textContent!==label)$('massReadout').textContent=label;
+    $('massLine').style.transform='scaleX('+sim.progress+')';
+  }
   if($('coreState').textContent!==coreLabel)$('coreState').textContent=coreLabel;
-  $('lastImpact').hidden=!u.showers.lastImpact||core===0;
-  if(el.textContent!==u.viewName)el.textContent=u.viewName;
+  if($('lastImpact'))$('lastImpact').hidden=!u.showers.lastImpact||core===0;
+  const name=sim&&u.target===3&&z>.126?(sim.settled>0?'Planet forming':'Debris field'):u.viewName;
+  if(el.textContent!==name)el.textContent=name;
   const bodies=u.screenLabels(W,H);
   labels.hidden=!bodies.length;
   if(bodies.length){
@@ -716,7 +730,7 @@ function updateForge(){
   for(const [i,el] of [...$('hud').querySelectorAll('.stop')].entries()){
     el.classList.toggle('active',nearest===i);
   }
-  const hint=core===0&&u.target===3?'Rebuild Astra to start again':touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Drag to rotate · Click to strike · Hold 2s to charge':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
+  const hint=core===0&&u.target===3?'Drag to orbit · Scroll to zoom':touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Click to strike · Hold 2s to charge':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
   if($('exploreHint').textContent!==hint)$('exploreHint').textContent=hint;
 }
 function drawCharge({x,y},ms){
@@ -842,7 +856,7 @@ field.addEventListener('pointerdown',e=>{
     Sound.start();
     if(hiddenUI){hiddenUI=false;menu()}
     else if(universe){
-      const hit=universe.aim(e.clientX,e.clientY,W,H);
+      const hit=universe.showers.core===0||universe.aim(e.clientX,e.clientY,W,H);
       if(hit){
         const {yaw,tilt}=universe;
         explore();
@@ -1295,13 +1309,22 @@ function drawWorld(dt){
     }
     if(collapse>4.5)collapse=-1;
   }
+  if(forgeLive&&universe?.showers.cooling&&!touring){
+    worldStage=Math.min(4,worldStage+dt/22);
+    if(worldStage>=4)universe.showers.cooling=false;
+    if(view&&showUI){
+      if($('age'))$('age').value=worldStage;
+      const era=eras[Math.round(worldStage)][0];
+      if($('ageName').textContent!==era)$('ageName').textContent=era;
+    }
+  }
   const scene={
     actor:mode==='run'?{player,wisps,foes,orbs,stage:run.stage,vortex,dash,immune,orange:gene(1),purple:gene(3),scale:D}:null,
     w:W,h:H,dt,mode,elapsed:age,spin:!forgeLive||(autoSpin&&!held?.canStrike),quality:cfg.quality,motion:cfg.motion,
     seed:run.seed,age:forgeLive?worldStage:run.stage,
     water:forgeLive?water:gene(2)?.61:.5,life:forgeLive?bio:1,
     rings:gene(0)?1.14:.77,orchid:+gene(5),azure:+gene(7),
-    cursor:pointer,panel:forgeOpen,hidden:hiddenUI,collapse:forgeLive?collapse:-1,
+    cursor:pointer,panel:forgeOpen&&universe?.showers.core!==0,hidden:hiddenUI,collapse:forgeLive?collapse:-1,
     skipShowers:touring||forgeLive&&collapse>=0,
     onSound:type=>{Sound.fx(type);if(type==='crater')shake=.22},
     shake:shake*rand(-.016,.016),wave:0
@@ -1313,7 +1336,7 @@ function drawWorld(dt){
     fallback();starlight(menu);
   }
   if(hadCore&&universe.showers.core===0&&forgeLive){
-    held=null;shake=.83;Sound.fx('boom');
+    held=null;shake=.83;tool='rotate';Sound.fx('boom');
     if(view){
       stopTour();forgeOpen=false;showUI=true;
       universe.focus(3);universe.navigate(.245);explorerHUD();
@@ -1321,6 +1344,16 @@ function drawWorld(dt){
     }
   }
   if(forgeLive&&universe&&!touring){
+    const birth=universe.showers.remnants?.sim?.ready&&universe.showers.reform();
+    if(birth){
+      universe.approach?.impacts.restore([]);
+      run.seed=birth.seed;water=birth.water;bio=.32;worldStage=universe.look=1;
+      held=null;tool='rotate';autoSpin=true;
+      if(view){
+        explorerHUD();announce('Astra reborn','Gravity forged a new world',4);
+      }
+      Sound.fx('chime');
+    }
     forgeClock+=dt;
     if(savedRevision!==universe.showers.revision||forgeClock>=15)saveForge();
   }

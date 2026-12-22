@@ -188,6 +188,12 @@ void main(){
   vec3 albedo=ground*(.67+.62*veins)+vec3(1.,.84,.59)*glitter*(1.-land)*(1.-molten);
   float f=abs(base-.503)+.108*abs(veins-.47);
   float lava=exp(-f*58.)+.225*exp(-abs(veins-.483)*69.);
+  if(molten>.001){
+    vec3 flow=terrain*5.+.32*warp(terrain*11.+tm*.053)+.25*warp(terrain*8.-tm*.081);
+    float fissure=abs(fbm4(flow+tm*.028)-.51);
+    float current=.59+.41*nv(terrain*28.+tm*.17);
+    lava+=molten*current*(.66*exp(-fissure*36.)+.24*exp(-f*12.));
+  }
   vec3 emission=molten*(vec3(1.64,.275,.026)*lava+vec3(1.3,.86,.4)*pow(lava,3.)+.12*vec3(.69,.054,.0)*mountains);
   float density=smoothstep(.46,.715,veins+.25*shore-.20)*land*(1.-snow);
   float pin=smoothstep(.61,.84,nv(terrain*117.));

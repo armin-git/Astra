@@ -92,6 +92,10 @@ class Universe {
     dx*=sensitivity;
     dy*=sensitivity;
     if(this.zoom<.57){
+      if(this.showers.core===0&&this.target===HOME){
+        this.showers.remnants.rotate(dx*.0065,dy*.0062);
+        return;
+      }
       this.yaw+=dx*.0065;
       this.tilt=clamp(this.tilt+dy*.0062,-1.48,1.48);
       return;
@@ -181,7 +185,7 @@ class Universe {
     if(end)this.goal=tall?.291:.337;
     if(this.showers.core===0&&this.target===HOME){
       const recoil=mix(.34,.245,ease(.25,2.3,this.showers.rupture));
-      this.goal=Math.min(this.goal,this.showers.rupture<5?recoil:.34);
+      this.goal=Math.min(this.goal,this.showers.rupture<5?recoil:menu?.27:.34);
       this.zoom=Math.min(this.zoom,.44);
     }
     moveLens(this,dt,motion);
@@ -213,14 +217,16 @@ class Universe {
       const b=this.system.bodies[this.target].sphere;
       b.rotation.x=this.tilt;
     }
-    this.system.tick({time:this.time,orbit:this.orbit,dt,system:sys,lock,swap,from:this.from,target:this.target,zoom:z,solidity:solidity*(1-ease(.6,3,this.showers.rupture))});
+    const after=this.showers.remnants.after;
+    const satellites=after?ease(8,27,after.settled):1;
+    this.system.tick({time:this.time,orbit:this.orbit,dt,system:sys,lock,swap,from:this.from,target:this.target,zoom:z,solidity:solidity*satellites*(1-ease(.6,3,this.showers.rupture))});
     if(this.target!==HOME){
       const b=this.system.bodies[this.target].sphere;
       b.rotation.y+=this.yaw;
     }
     const p=this.planet;
     const turn=1-ease(.37,.574,z);
-    if(v.spin)this.yaw+=(motion?dt*.045:0)*turn;
+    if(v.spin&&(this.target!==HOME||this.showers.core>0))this.yaw+=(motion?dt*.045:0)*turn;
     if(turn===1)this.yaw=smoothAngle(0,this.yaw);
     p.surface.rotation.set(this.tilt,this.yaw,.23,'ZXY');
     p.ringed.axis.rotation.x=1.767+.052*Math.sin(this.time*.089)+.11*this.tilt;
@@ -266,10 +272,17 @@ class Universe {
     }
     const rupture=this.showers.rupture;
     p.root.visible=rupture<2.65;
-    this.nova.visible=rupture>=0&&rupture<6;
+    const remains=this.showers.remnants;
+    const birth=remains.after?remains.after.settled-8:-1;
+    const forming=remains.sim?.settled||0;
+    this.nova.visible=(rupture>=0&&rupture<6)||forming>5||(birth>=0&&birth<3);
     this.nova.scale.setScalar(1+7*ease(.15,2.7,rupture));
     this.nova.material.uniforms.opacity.value=5*ease(0,.74,rupture)*(1-ease(.74,5.2,rupture));
-    p.tick({core:this.showers.core,rupture,hero:+menu,zoom:z,age:this.look,rings:v.rings,scars:this.scars,cityHits:this.approach.impacts.damage.hits});
+    if(forming>5||birth>=0&&birth<3){
+      this.nova.scale.setScalar(3.4);
+      this.nova.material.uniforms.opacity.value=2.4*(birth<0?ease(5,8,forming):1-ease(0,3,birth));
+    }
+    p.tick({core:this.showers.core,rupture,hero:+menu,zoom:z,age:this.look,rings:v.rings*(birth>=0?ease(1,30,birth):1),scars:this.scars,cityHits:this.approach.impacts.damage.hits});
     // Tangent point of a unit sphere as seen by the perspective camera.
     const dist=this.cam.position.length();
     const tangent=1/Math.max(dist,1.1);
@@ -295,7 +308,7 @@ class Universe {
       play:+play,tunnel:Math.abs(this.speed)*1.41,wake:v.wave,bloom:.32
     },renderer=>{
       this.approach.render(renderer,()=>{
-        if(!this.showers.remnants.count&&!this.showers.escape.streams.length&&!this.showers.slots.some(s=>s.active))return;
+        if(!this.showers.remnants.count&&!this.showers.remnants.after&&!this.showers.escape.streams.length&&!this.showers.slots.some(s=>s.active))return;
         const cam=this.effectCam.copy(this.cam);
         // Match the rebased camera's near and far planes in planetary units.
         cam.projectionMatrix.copy(this.approach.cam.projectionMatrix);

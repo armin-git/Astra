@@ -231,3 +231,6 @@ input{accent-color:#9cecff;width:45%}
  .card{gap:9px}
 }
 
+.assembly{width:clamp(162px,17vw,240px);font-size:12px;color:#ffcfaa;letter-spacing:.065em;font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #080617}
+.assembly div{height:3px;background:#edc9af35;margin-top:9px}
+.assembly i{display:block;height:100%;transform-origin:left;background:linear-gradient(90deg,#ff622d,#ffe3a0);transition:transform .4s;box-shadow:0 0 9px #ff723e}
