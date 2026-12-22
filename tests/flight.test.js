@@ -1,8 +1,26 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as Flight from '../src/flight.js';
-import {heightAt,lensAt,moveLens} from '../src/render/camera.js';
+import {heightAt,lensAt,moveLens,projectedRadius} from '../src/render/camera.js';
 import * as T from 'three';
+
+test('solar shimmer tracks the projected limb across zoom, aspect and render scale',()=>{
+  const cam=new T.PerspectiveCamera(),radius=2.04;
+  for(const [w,h] of [[1098,901],[390,844],[1920,1080]]){
+    let previous=0;
+    for(const zoom of [.21,.33,.405]){
+      lensAt(cam,zoom,{w,h,radius,x:.56,y:.43});
+      const distance=cam.position.length();
+      const z=radius**2/distance;
+      const limb=new T.Vector3(Math.sqrt(radius**2-z*z),0,z).project(cam);
+      const center=new T.Vector3().project(cam);
+      const size=projectedRadius(cam,distance,radius,h*2);
+      assert.ok(Math.abs(size-(limb.x-center.x)*w)<1e-6);
+      assert.ok(size>previous);
+      previous=size;
+    }
+  }
+});
 
 test('city rotation moves foreground and skyline right together without translating the eye',()=>{
   for(const z of [.81,.958,1]){

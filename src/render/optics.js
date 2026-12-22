@@ -21,6 +21,9 @@ void main(){
 }`;
 
 const lens=`
+precision highp sampler3D;
+uniform sampler3D thermalNoise;
+uniform float solarRadius;
 uniform sampler2D color,glowA,glowB,glowC,glowD;
 uniform vec2 center,res;
 uniform float time,flare,menuFade,portrait,crush,wake,brightness,bloom,play,tunnel;
@@ -44,6 +47,23 @@ void main(){
   if(wake>.0){
     float d=r-(1.-wake)*.85;
     p-=x/scale*exp(-190.*d*d)*.071*wake;
+  }
+  // Heat shimmer is an optical effect confined to the resolved stellar disc
+  // and corona. Sample scene and glow at the same refracted coordinates.
+  if(solarRadius>0.){
+    vec2 q=(st-center)*res/solarRadius;
+    float d=length(q);
+    if(d<1.54){
+      float limb=exp(-abs(d-1.)*5.3);
+      float strength=(.15+.85*limb)*(1.-smoothstep(1.25,1.54,d));
+      vec2 dir=q/max(.1,d);
+      vec3 flow=vec3(q*13.-dir*1.1*sin(time*.52),time*.78);
+      vec2 rolling=textureLod(thermalNoise,flow/64.,0.).rg-.5;
+      vec3 ripple=vec3(q*41.+rolling*1.64,1.86*time-d*8.);
+      vec2 fine=textureLod(thermalNoise,ripple/64.,0.).gb-.5;
+      float pixels=min(solarRadius*.019,res.y*.008);
+      p+=pixels*strength*(rolling+.49*fine)/res;
+    }
   }
   vec3 c=texture2D(color,p).rgb;
   if(tunnel>0.001){
@@ -76,7 +96,7 @@ void main(){
 }`;
 
 export class Optics {
-  constructor(renderer){
+  constructor(renderer,noise){
     this.render=renderer;
     this.hdr=renderer.extensions.has('EXT_color_buffer_float');
     const target=(depthBuffer=false)=>new T.WebGLRenderTarget(1,1,{
@@ -89,6 +109,7 @@ export class Optics {
     const full=(f,v)=>shader(uniforms(v),f,{depthTest:false,depthWrite:false},passVertex);
     this.down=full(filter,{color:null,delta:new T.Vector2(),threshold:0});
     this.compose=full(lens,{
+      thermalNoise:noise,solarRadius:0,
       color:this.main.texture,glowA:this.mips[0].texture,glowB:this.mips[1].texture,
       glowC:this.mips[2].texture,glowD:this.mips[3].texture,
       center:new T.Vector2(.5,.5),res:new T.Vector2(),time:0,flare:0,menuFade:0,portrait:0,
@@ -123,6 +144,7 @@ export class Optics {
     this.quad.material=this.compose;
     const v=this.compose.uniforms;
     v.center.value.set(fx.x,1-fx.y);
+    v.solarRadius.value=fx.solarRadius;
     for(const k of ['time','brightness','crush','wake','flare','menuFade','portrait','play','tunnel'])v[k].value=fx[k];
     v.bloom.value=clamp(fx.bloom,0,.95);
     renderer.setRenderTarget(null);

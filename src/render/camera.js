@@ -39,6 +39,11 @@ export function lensAt(camera,z,{w,h,x,y,azimuth=0,pitch=0,panX=0,panY=0,radius=
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   camera.updateMatrixWorld(true);
 }
+// Apparent limb of a sphere centred on the look-at point in render pixels.
+export function projectedRadius(camera,distance,radius,height){
+  if(distance<=radius)return 0;
+  return height*.5*camera.projectionMatrix.elements[5]*radius/Math.sqrt(distance*distance-radius*radius);
+}
 export function moveLens(state,dt,motion=true){
   const rest=state.goal-state.zoom;
   if(!motion||Math.abs(rest)<.00004){

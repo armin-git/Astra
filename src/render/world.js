@@ -9,7 +9,7 @@ import {makeSky} from './sky.js';
 import {planet} from './planet.js';
 import {solarSystem,worlds} from './system.js';
 import {Optics} from './optics.js';
-import {lensAt,moveLens,viewName,views} from './camera.js';
+import {lensAt,moveLens,projectedRadius,viewName,views} from './camera.js';
 
 const HOME=3;
 class Universe {
@@ -19,12 +19,12 @@ class Universe {
     this.renderer=renderer;
     const scene=new T.Scene(),cam=new T.PerspectiveCamera();
     this.scene=scene;this.cam=cam;
-    this.fx=new Optics(renderer);
     this.common=uniforms({
       tm:0,seed:13.74,age:4,water:.5,vapor:0,life:1,dawn:.52,orchid:0,azure:0,nearGround:0,
       lightDir:new T.Vector3(),detail:2,system:0,motion:1,
       res:new T.Vector2(),drift:new T.Vector2(),volume:makeNoise()
     });
+    this.fx=new Optics(renderer,this.common.volume.value);
     this.sky=makeSky(renderer,scene,this.common);
     this.planet=planet(scene,this.common);
     this.seedDisc=genesis(this.planet.root,this.common);
@@ -302,8 +302,11 @@ class Universe {
     this.cam.layers.set(0);
     if(!groundPass)this.cam.layers.enable(1);
     this.approach.impacts.project(this.planet.surface,groundPass,this.cam,R);
+    const solarRadius=motion&&this.target===0&&this.swap===1&&lock===1
+      ?projectedRadius(this.cam,dist,radius,this.fx.main.height)
+      :0;
     this.fx.draw(this.scene,this.cam,{
-      time:this.time,x:this.x,y:this.y,crush,flare:(1-born)*2.3,
+      time:this.time,x:this.x,y:this.y,solarRadius,crush,flare:(1-born)*2.3,
       brightness:this.brightness,menuFade:this.menuFade,portrait:+tall,
       play:+play,tunnel:Math.abs(this.speed)*1.41,wake:v.wave,bloom:.32
     },renderer=>{
