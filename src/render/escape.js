@@ -25,9 +25,12 @@ void main(){
     float a=1.19+.37*r.z;
     float rate=sqrt(.32/(a*a*a));
     float end=300.+200.*r.x;
+    float landed=t-end;
+    if(landed>=0.){landed+=flight;flight=0.;}
+    if(landed>=.62){gl_Position=vec4(2.,2.,2.,1.);gl_PointSize=1.;return;}
     float altitude=(a-1.)*smoothstep(0.,6.,t)*(1.-smoothstep(end-42.,end,t));
-    float phase=rate*t;
-    float radius=mix(contact,1.,smoothstep(0.,1.,t))+altitude*(1.-.16*cos(phase))-.06*smoothstep(end-2.,end,t);
+    float phase=rate*min(t,end);
+    float radius=mix(contact,1.,smoothstep(0.,1.,t))+altitude*(1.-.16*cos(phase))+.006*smoothstep(end-2.,end,t);
     vec3 p=planetOffset+radius*(vec3(0.,0.,cos(phase))+tangent*sin(phase));
     p+=flight*radius*rate*(tangent*cos(phase)-vec3(0.,0.,sin(phase)));
     vec4 eye=modelViewMatrix*vec4(p,1.);
@@ -35,6 +38,11 @@ void main(){
     gl_PointSize=clamp((1.4+2.9*r.x)*sqrt(5./max(.1,-eye.z)),1.3,7.);
     float hot=max(exp(-t*.18),smoothstep(end-15.,end,t));
     tint=vec4(mix(vec3(.58,.76,1.),vec3(2.,.57,.13),hot),.52+.36*r.z);
+    if(landed>=0.){
+      float f=landed/.62;
+      gl_PointSize*=1.+(2.+4.*r.x)*sqrt(f);
+      tint=vec4(3.1,.67,.11,(1.-f)*(1.-f)*(.65+r.x));
+    }
     return;
   }
   float jet=floor(r.x*17.);

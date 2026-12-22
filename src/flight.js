@@ -71,7 +71,9 @@ export function pulseEnergy(era,assist){
   return assist?Math.ceil(goal(era,true)/4):0;
 }
 
+export const chargeDelay=700;
 export function meteorCharge(ms){
-  const progress=Math.min(1,Math.max(0,(ms-2000)/8000));
+  // Ease into the existing power curve. Keep 8s for desiccation and 10s for maximum power.
+  const progress=ms<4000?.25*Math.max(0,ms-chargeDelay)/(4000-chargeDelay):Math.min(1,(ms-2000)/8000);
   return {progress,scale:1+3*progress};
 }

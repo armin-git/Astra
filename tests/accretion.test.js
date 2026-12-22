@@ -46,6 +46,66 @@ test('slow contact merges ice and mantle, conserving mass and momentum',()=>{
   assert.ok(!s.ready);
 });
 
+test('each contact has a local burst and larger impacts last longer',()=>{
+  const collide=r=>{
+    const sim=pair(.2,0,.01);
+    const [incoming,core]=sim.bodies;
+    const angleAtContact=core.angle;
+    incoming.radius=r;incoming.mass=r**3;
+    incoming.pos.x=core.pos.x-core.radius-r+.001;
+    sim.total=mass(sim.bodies);
+    sim.refresh();sim.step();
+    assert.equal(sim.contacts,1);
+    assert.equal(sim.largest.impacts.length,1);
+    const [hit]=sim.largest.impacts;
+    assert.equal(hit.n.x,-1);
+    assert.equal(hit.angle,angleAtContact);
+    const restored=Accretion.restore(save(sim));
+    assert.deepEqual(save(restored).impacts,save(sim).impacts);
+    assert.ok(restored.largest.impacts[0].n.equals(hit.n));
+    restored.advance(hit.life+.05);
+    assert.equal(restored.largest.impacts.length,0);
+    return hit;
+  };
+  const large=collide(.15),small=collide(.012);
+  assert.ok(large.life>small.life&&large.size>small.size);
+  const fast=pair(.005,.002,.9);
+  fast.step();
+  assert.equal(fast.bodies.flatMap(b=>b.impacts).length,1);
+});
+
+test('the new core remains jagged until settling, then rounds continuously over eight seconds',()=>{
+  const w=world(),sim=pair(.42,-.01,.002);
+  sim.step();sim.time=10;
+  w.remnants.sim=sim;
+  for(const [settled,roundness] of [[0,0],[2,.15625],[4,.5],[6,.84375],[8,1]]){
+    sim.settled=settled;
+    w.remnants.tick(0);
+    const bin=w.remnants.field.bins.find(b=>b.visible);
+    assert.equal(bin.geometry.attributes.phase.getZ(0),roundness);
+  }
+});
+
+test('returned rocks still emit individual bursts after the new planet takes over',()=>{
+  const w=world(),sim=pair(.14,-.001,.006);
+  w.remnants.after=sim;
+  sim.time=36;sim.settled=15;
+  w.remnants.tick(.02);
+  const field=w.remnants.field;
+  assert.ok(field.bins.every(bin=>!bin.visible));
+  assert.equal(field.bursts.geometry.instanceCount,1);
+  assert.ok(field.bursts.visible);
+  const saved=save(w);
+  w.restore(saved);
+  assert.equal(field.bursts.geometry.instanceCount,1);
+  w.remnants.tick(3);
+  assert.equal(field.bursts.visible,false);
+  delete saved.rocks.survivors.impacts;
+  w.restore(saved);
+  assert.ok(w.remnants.after);
+  assert.equal(field.bursts.visible,false);
+});
+
 test('an interrupted breakup resumes from the same trajectories, spin, heat and camera',()=>{
   const a=world();
   a.remnants.add(new Vector3(0,0,1),4,1,522);

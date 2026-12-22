@@ -81,12 +81,14 @@ void main(){
   float life=1.6+extra.x*7.8,t=min(1.,ageSec/life);
   vec2 xy=(position.xy*.16+drift*.044)*min(ageSec,life)*strength;
   float h=(.014+.017*position.z)*life*life*t*(1.-t)*strength;
-  vec3 p=normalize(vec3(xy,1.))*(1.031+h-.37*t*t*t*t)-vec3(0.,0.,1.);
+  float radius=1.031+h-.37*t*t*t*t;
+  vec3 p=normalize(vec3(xy,1.))*radius-vec3(0.,0.,1.);
   vec4 mv=modelViewMatrix*vec4(p,1.);
   gl_Position=projectionMatrix*mv;
   gl_PointSize=clamp(res.y*strength*(.004+.017*pow(extra.y,2.))*(1.-t*.3)/max(.15,-mv.z),1.,14.);
   vec3 c=mix(vec3(2.5,.42,.035),vec3(2.3,1.22,.36),extra.z);
   tint=vec4(mix(c,vec3(.12,.053,.024),smoothstep(.18,.94,t)),step(.0001,ageSec));
+  tint.rgb+=vec3(1.4,.38,.053)*extra.y*step(.4,t)*(1.-smoothstep(.0,.027,abs(radius-1.)));
 }`;
 const shards=glsl+`
 uniform float elapsed,strength;
@@ -99,7 +101,8 @@ void main(){
   float t=sat((elapsed-.06*a.z)/life);
   float angle=id*2.4;
   vec2 xy=(vec2(cos(angle),sin(angle))*(.28+1.04*a.y)+drift*.44)*t;
-  vec3 center=normalize(vec3(xy,1.))*(1.006+strength*life*life*.016*t*(1.-t)-.36*t*t*t*t)-vec3(0.,0.,1.);
+  float radius=1.006+strength*life*life*.016*t*(1.-t)-.36*t*t*t*t;
+  vec3 center=normalize(vec3(xy,1.))*radius-vec3(0.,0.,1.);
   float grit=nv(position*3.7+a*61.);
   vec3 v=position*(.47+a)*(.0018+.0058*pow(a.z,3.))*strength*(.56+.86*grit);
   v.xy=rot(angle+elapsed*(a.x-.5)*4.)*v.xy;
@@ -107,53 +110,67 @@ void main(){
   vec3 normalW=normalize(mat3(modelMatrix)*v);
   rockColor=vec3(.058,.046,.041)+vec3(.4,.31,.24)*sat(dot(normalW,lightDir));
   rockColor+=vec3(2.2,.48,.032)*exp(-t*2.7)*(a.y+1.3*smoothstep(.44,.65,grit));
+  rockColor+=vec3(3.,.69,.11)*(.31+a.z)*step(.4,t)*(1.-smoothstep(.0,.044,abs(radius-1.)));
   gl_Position=projectionMatrix*modelViewMatrix*vec4(center+v*smoothstep(0.,.02,t),1.);
 }`;
-// A low rolling curtain follows the globe. Hotter material rises downrange.
+// Trace from the far wall of a loose volume so the camera can enter the dust.
 const plumeVertex=`
 uniform float strength;
 varying vec3 entry,eye,sun;
 uniform vec3 lightDir;
 void main(){
-  entry=position*strength+vec3(0.,0.,.12*strength);
+  entry=(position+vec3(0.,0.,.085))*sqrt(strength);
   mat4 inv=inverse(modelMatrix);
   eye=(inv*vec4(cameraPosition,1.)).xyz;
   sun=normalize(mat3(inv)*lightDir);
   gl_Position=projectionMatrix*modelViewMatrix*vec4(entry,1.);
 }`;
 const plumeFrag=glsl+`
-uniform float elapsed,strength;
+uniform float elapsed,strength,contact;
 uniform vec2 drift;
 varying vec3 entry,eye,sun;
 void main(){
   float t=elapsed;
+  if(t<=.01||t>=9.)discard;
+  float scale=sqrt(strength);
   vec3 ray=normalize(entry-eye);
-  vec3 start=entry/strength;
-  float span=-2.*dot(start-vec3(0.,0.,.12),ray);
-  float grow=1.-exp(-t*5.2);
-  float rise=.17*(1.-exp(-t*2.6));
-  float fade=smoothstep(.02,.35,t)*(1.-smoothstep(2.,12.,t));
-  float stepLen=span/32.;
-  vec3 p=start+ray*stepLen*hash(floor(gl_FragCoord.xy));
+  vec3 center=vec3(0.,0.,.085);
+  float farWall=length(entry-eye)/scale;
+  float span=min(farWall,2.*dot(entry/scale-center,ray));
+  vec3 start=entry/scale-ray*span;
+  vec3 planet=eye+vec3(0.,0.,contact);
+  float along=-dot(planet,ray);
+  float disc=along*along-dot(planet,planet)+1.;
+  if(disc>0.&&along>0.)span-=max(0.,farWall-(along-sqrt(disc))/scale);
+  if(span<=0.)discard;
+  float grow=1.-exp(-t*3.);
+  float rise=.25*(1.-exp(-t*.68));
+  float fade=smoothstep(.02,.31,t)*(1.-smoothstep(1.,9.,t));
+  float stepLen=span/36.;
+  vec3 p=start+ray*stepLen*(.28+.44*hash(floor(gl_FragCoord.xy)));
   vec4 acc=vec4(0.);
-  for(int i=0;i<32;i++,p+=ray*stepLen){
-    float h=(length(p*strength+vec3(0.,0.,1.))-1.018)/strength;
-    if(h<0.||acc.a>.97)break;
-    vec2 xy=p.xy-drift*(h*.46+.009*t);
+  for(int i=0;i<36;i++,p+=ray*stepLen){
+    float edge=1.-smoothstep(.42,.61,length(p-center));
+    float h=(length(p*scale+vec3(0.,0.,contact))-1.)/scale;
+    if(edge<=0.||h<=0.||h>.54)continue;
+    vec2 xy=p.xy-drift*(h*.31+.012*t);
     float r=length(xy);
-    float crown=length(vec2(r-(.19+.045*t)*grow,(h-rise)*1.56))-.093*grow;
-
-    float base=length(vec2(r-.24*grow,h*2.6))-.076*grow;
-    float d=min(crown,base+.013*t);
-    if(d>.078)continue;
-    vec3 q=vec3(xy/(1.+.16*t),h-rise)*22.;
-    q+=1.45*warp(q*.49+t*.12);
+    vec3 flow=vec3(xy/(1.+.085*t),h-rise)*17.+seed;
+    vec3 roll=warp(flow*.64+vec3(.13*t,0.,-.27*t));
+    // A thin ground surge rolls under slower, uneven rising billows.
+    float radial=r+.092*roll.x;
+    float loft=rise*(.72+.78*roll.y);
+    float base=exp(-sq((radial-.265*grow-.012*t)/.085)-sq(h/.062)-t*.54);
+    float cloud=exp(-sq((radial-.157*grow-.018*t)/.117)-sq((h-loft)/(.078+.013*t)));
+    float envelope=(base+cloud)*edge*fade*smoothstep(.0,.031,h);
+    if(envelope<.005)continue;
+    vec3 q=flow+2.2*roll+vec3(0.,0.,-.36*t);
     float n=fbm4(q);
-    float density=smoothstep(-.018,.065,(n-.49)*.29-d)*fade;
-    float opacity=1.-exp(-density*stepLen*14.);
-    float lit=sat(.46+.38*sun.z+2.6*(n-fbm4(q+sun*.77)));
-    vec3 col=mix(vec3(.065,.059,.068),vec3(.62,.58,.53),lit);
-    col+=vec3(2.4,.61,.09)*exp(-t*.62-h*8.-r*6.)*(.6+n);
+    float density=smoothstep(.28,.72,n)*envelope;
+    float opacity=1.-exp(-density*stepLen*5.1);
+    float lit=sat(.36+.36*sun.z+1.9*(n-fbm4(q+sun*.94))+.25*h);
+    vec3 col=mix(vec3(.066,.058,.069),vec3(.72,.63,.52),lit);
+    col+=vec3(2.4,.61,.09)*exp(-t*.86-h*7.-r*5.)*(.6+n);
     acc.rgb+=(1.-acc.a)*opacity*col;
     acc.a+=(1.-acc.a)*opacity;
   }
@@ -188,8 +205,9 @@ function projectile(host,surface,common){
   const u={...common,...uniforms({ice:0,size:.025,span:.91,alpha:1,axis:new T.Vector3(),elapsed:0,strength:1})};
   const trail=group(host),hit=group(surface);
   u.drift={value:new T.Vector2()};
-  const plume=new T.SphereGeometry(.53,32,20);
-  mesh(hit,plume,shader(u,plumeFrag,{transparent:true,depthWrite:false},plumeVertex),9).frustumCulled=false;
+  u.contact={value:1};
+  const plume=new T.SphereGeometry(.63,32,20);
+  mesh(hit,plume,shader(u,plumeFrag,{transparent:true,depthWrite:false,depthTest:false,side:T.BackSide},plumeVertex),9).frustumCulled=false;
   const stone=mesh(trail,new T.IcosahedronGeometry(1,4),shader(u,ablatingStone,{},rockVertex),7);
   const streak=mesh(trail,new T.PlaneGeometry(1,1,1,32),
     shader(u,wakeFrag,{...add,side:T.DoubleSide,forceSinglePass:true},wakeVertex),8);
@@ -214,7 +232,7 @@ function projectile(host,surface,common){
 export class Showers {
   constructor(host,surface,common,scars){
     this.escape=new EscapeStreams(host);
-    this.remnants=new Remnants(host,common);
+    this.remnants=new Remnants(host,common,surface);
     this.slots=Array.from({length:7},()=>projectile(host,surface,common));
     this.scars=scars;
     this.map=new ImpactMap();
@@ -391,6 +409,7 @@ export class Showers {
           if(s.manual)this.lastImpact=s.q.clone();
           this.revision++;
           s.hit.position.copy(s.q).multiplyScalar(s.contact);
+          u.contact.value=s.contact;
           s.hit.quaternion.setFromUnitVectors(Z,s.q);
           const incoming=u.axis.value.clone().negate()
             .applyQuaternion(this.surface.quaternion.clone().invert())

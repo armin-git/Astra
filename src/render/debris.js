@@ -3,36 +3,48 @@ import {add,alpha,ease,rng,glsl,group,mesh,shader,points} from './common.js';
 
 // The same local coordinates drive the silhouette, mineral layers and melt
 // field. All three turn with the fragment, independent of camera motion.
-const vertex=glsl+`
+const shapeGL=`
+vec3 mineral(vec3 d,float s){return d+vec3(s*31.,s*17.,s*6.);}
+float surfaceAt(vec3 d,float s,float relief,float roundness){
+  vec3 axes=.97+.53*warp(vec3(35.*s));
+  float r=(.80+.47*relief)/length(d/axes);
+  // Radial cuts keep the fractured surface watertight as it relaxes.
+  vec3 plane=normalize(vec3(.8,s-.5,.38));
+  r=min(r,(.46+.29*s)/max(.01,dot(d,plane)));
+  r=min(r,(.45+.37*fract(s*23.))/max(.01,-d.y));
+  r=min(r,(.53+.29*fract(s*57.))/max(.01,d.z));
+  return mix(r,1.,roundness);
+}
+vec3 turnRock(vec3 v,float a,float s){
+  v.xy=rot(a+s*8.)*v.xy;
+  v.yz=rot(a*.61-s*12.)*v.yz;
+  return v;
+}
+`;
+const vertex=glsl+shapeGL+`
 attribute vec4 centerSize,state,phase;
 varying vec3 localP,radial,worldP;
 varying vec4 geology;
-varying vec3 event;
+varying float opacity,detailWeight;
+uniform vec2 res;
 void main(){
   float seedV=state.x;
-  float roundness=smoothstep(.20,.58,centerSize.w);
+  float roundness=phase.z;
   vec3 d=position;
-  localP=d+vec3(seedV*31.,seedV*17.,seedV*6.);
-  vec3 axes=.92+.47*warp(vec3(35.*seedV));
+  localP=mineral(d,seedV);
   float shape=fbm4(localP*2.8);
-  vec3 stone=d*axes*(.72+.5*shape);
-  // Broken faces cut through the original rock in different planes.
-  vec3 fracture=normalize(vec3(.8,seedV-.5,.38));
-  stone-=fracture*max(0.,dot(stone,fracture)-.37-.27*seedV);
-  stone.y=max(stone.y,-.32-.41*fract(seedV*23.));
-  stone.z=min(stone.z,.47+.33*fract(seedV*57.));
-  stone+=.077*warp(localP*6.);
-  vec3 v=mix(stone,d*(.99+.025*shape),roundness);
-  v.xy=rot(state.y+seedV*8.)*v.xy;
-  v.yz=rot(state.y*.61-seedV*12.)*v.yz;
+  vec3 v=turnRock(d,state.y,seedV)*surfaceAt(d,seedV,shape,roundness);
   radial=mat3(modelMatrix)*v;
   worldP=(modelMatrix*vec4(centerSize.xyz+centerSize.w*v,1.)).xyz;
   geology=vec4(state.z,state.w,shape,roundness);
-  event=phase.xyz;
+  opacity=phase.y;
+  float distanceToEye=max(.01,-(modelViewMatrix*vec4(centerSize.xyz,1.)).z);
+  detailWeight=smoothstep(7.,62.,centerSize.w*res.y*projectionMatrix[1][1]*.5/distanceToEye);
   gl_Position=projectionMatrix*viewMatrix*vec4(worldP,1.);
 }`;
 const fragment=glsl+`
-varying vec3 localP,radial,worldP,event;
+varying vec3 localP,radial,worldP;
+varying float opacity,detailWeight;
 varying vec4 geology;
 uniform vec3 furnace;
 uniform float timeSince;
@@ -44,14 +56,16 @@ void main(){
   float heat=geology.y;
   float ageV=timeSince*.085;
   vec3 flow=p*3.8+.63*warp(p*4.3+ageV)+.34*warp(p*9.-ageV*.6);
-  float grain=fbm4(p*14.);
+  // Filter the highlights and veins once a facet covers only a few pixels.
+  float fine=detailWeight;
+  float grain=mix(.48,fbm4(p*14.),fine);
   float strata=sin(p.y*63.+18.*geology.z+grain*8.);
-  float relief=grain+.05*strata;
+  float relief=grain+.05*strata*fine;
   vec3 face=normalize(cross(dFdx(worldP),dFdy(worldP)));
-  vec3 n=normalize(mix(face,normalize(radial),.19+.77*geology.w));
+  vec3 n=normalize(mix(face,normalize(radial),mix(.62,.19,fine)+.77*geology.w*fine));
   vec3 dp=dFdx(worldP),dq=dFdy(worldP);
   vec3 slope=cross(dq,n)*dFdx(relief)+cross(n,dp)*dFdy(relief);
-  n=normalize(n-.0023*slope/max(1.e-8,abs(dot(dp,cross(dq,n)))));
+  n=normalize(n-.0023*fine*slope/max(1.e-8,abs(dot(dp,cross(dq,n)))));
   float ore=smoothstep(.41,.67,relief);
   vec3 base=mix(vec3(.052,.045,.057),vec3(.54,.32,.20),ore);
   base=mix(base,vec3(.12,.21,.24),smoothstep(.52,.69,geology.z)*.94);
@@ -65,18 +79,64 @@ void main(){
   vec3 toFire=furnace-worldP;
   float bounce=max(0.,dot(n,normalize(toFire)))/(1.+dot(toFire,toFire)*1.7);
   vec3 color=base*(vec3(.19,.23,.32)+vec3(1.72,1.61,1.49)*diffuse);
-  color+=vec3(.48,.72,1.)*(rim*(.13+.55*ice+.24*metal)+shine*(.13+1.65*metal+.89*ice));
+  color+=vec3(.48,.72,1.)*(rim*(.13+.55*ice+.24*metal)+shine*fine*(.13+1.65*metal+.89*ice));
   color+=vec3(1.,.22,.039)*base*bounce*(1.1+4.*exp(-timeSince*.061));
   float seam=abs(fbm4(flow+vec3(0.,ageV*.63,0.))-.5+.093*(grain-.5));
   float plates=fbm4(flow*.72+warp(p*8.-ageV)*.25);
   float crust=smoothstep(.018,.17,seam+.16*grain-.074*heat+.23*(plates-.45));
-  float channel=exp(-seam*54.);
+  float channel=mix(.1,exp(-seam*54.),fine);
   float lava=smoothstep(.18,1.13,heat)*(1.-crust)*(.29+.27*mantle+.44*heat);
-  float liquid=sat(lava+channel*heat*.85+event.x*(.55+channel));
+  float liquid=sat(mix(.22*heat,lava,fine)+channel*heat*.85);
   color=mix(color,vec3(.55,.017,.002),liquid);
   color+=vec3(1.27,.158,.01)*liquid*liquid+vec3(2.55,.92,.13)*liquid*(channel+.09*lava);
-  color+=vec3(2.3,.71,.12)*event.x*(.26+rim);
-  gl_FragColor=vec4(color,event.y);
+  gl_FragColor=vec4(color,opacity);
+}`;
+
+// One instanced burst per contact. Sample the same moving, uneven surface
+// as the rock, then launch sparks in the tangent frame of the impact.
+const contactVertex=glsl+shapeGL+`
+attribute vec4 body,normalSize,rotation,pulse;
+uniform vec2 res;
+varying vec4 tint;
+varying float ring;
+void main(){
+  float s=rotation.x,t=pulse.x,size=normalSize.w;
+  vec3 d=normalSize.xyz;
+  d.yz=rot(-rotation.y*.61+s*12.)*d.yz;
+  d.xy=rot(-rotation.y-s*8.)*d.xy;
+  vec3 n=turnRock(d,rotation.z,s);
+  float radius=surfaceAt(d,s,fbm4(mineral(d,s)*2.8),rotation.w);
+  vec3 p=body.xyz+n*(body.w*(radius+.012)+size*.12);
+  float id=float(gl_VertexID);
+  float power=smoothstep(.006,.17,size);
+  float diameter=size*(2.2+3.8*sqrt(t));
+  ring=-1.;
+  if(id==0.){
+    ring=sqrt(t);
+    tint=vec4(vec3(2.7,.48,.048)+vec3(1.6,1.3,.68)*exp(-t*9.),
+              (.25+.72*power)*exp(-3.8*t)*(1.-t));
+  }else{
+    vec3 side=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0)));
+    float az=id*2.39996+pulse.y;
+    vec3 tangent=cos(az)*side+sin(az)*cross(n,side);
+    float v=hash(vec2(id,pulse.y)),f=min(1.,t*(1.+1.2*v));
+    p+=size*(tangent*f*(1.3+3.4*v)+n*(.42+hash(vec2(pulse.y,id))*2.9)*4.*f*(1.-f));
+    diameter=size*(.045+.11*v);
+    tint=vec4(mix(vec3(3.7,1.6,.41),vec3(2.,.18,.014),f),
+      smoothstep(0.,.08,f)*(1.-f)*(.38+power)*step(id,8.+power*56.));
+  }
+  vec4 eye=modelViewMatrix*vec4(p,1.);
+  gl_Position=projectionMatrix*eye;
+  gl_PointSize=clamp(diameter*res.y*projectionMatrix[1][1]*.5/max(.01,-eye.z),id==0.?6.:1.,320.);
+}`;
+const contactFragment=`
+varying vec4 tint;
+varying float ring;
+void main(){
+  float r=length(gl_PointCoord-.5)*2.;
+  float glow=exp(-r*r*5.);
+  if(ring>=0.)glow+=.62*exp(-abs(r-.79*ring)*32.)+1.8*exp(-r*r*31.);
+  gl_FragColor=vec4(tint.rgb,tint.a*glow*(1.-smoothstep(.8,1.,r)));
 }`;
 
 // A hot spray is emitted with each mantle slab. Fine droplets decouple
@@ -127,8 +187,9 @@ void main(){
 }`;
 
 export class DebrisField {
-  constructor(host,common){
+  constructor(host,common,surface){
     this.root=group(host);
+    this.surface=surface;
     this.u={...common,timeSince:{value:0},furnace:{value:new T.Vector3()}};
     this.mat=shader(this.u,fragment,{},vertex);
     this.bins=[];
@@ -147,6 +208,23 @@ export class DebrisField {
     };
     this.haze=cloud(220,['anchor','plume'],'uniform vec2 res;\n'+dustVertex,dustFragment,6);
     this.spray=cloud(18500,['source','drift'],sprayVertex,sprayFragment,7);
+    this.bursts=new T.Points(new T.InstancedBufferGeometry(),shader(this.u,contactFragment,add,contactVertex));
+    this.bursts.frustumCulled=false;this.bursts.layers.set(1);this.bursts.renderOrder=8;
+    this.root.add(this.bursts);
+  }
+  prepareBursts(count){
+    const obj=this.bursts;
+    obj.visible=count>0;
+    if(count>(obj.userData.capacity||0)){
+      obj.geometry.dispose();
+      const g=obj.geometry=new T.InstancedBufferGeometry();
+      const capacity=obj.userData.capacity=2**Math.ceil(Math.log2(Math.max(32,count)));
+      g.setAttribute('position',new T.BufferAttribute(new Uint8Array(65*3),3));
+      for(const k of ['body','normalSize','rotation','pulse'])
+        g.setAttribute(k,new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage));
+    }
+    obj.geometry.instanceCount=count;
+    return obj.geometry.attributes;
   }
   reserve(bin,count){
     if(bin.userData.capacity>=count)return;
@@ -166,6 +244,11 @@ export class DebrisField {
     const scale=1+smooth*(1/main.radius-1);
     const shift=sim.focus;
     this.u.furnace.value.copy(main.pos).sub(shift).multiplyScalar(scale);
+    this.root.localToWorld(this.u.furnace.value);
+    const bursts=this.prepareBursts(sim.bodies.reduce((n,b)=>n+b.impacts.length,0));
+    let index=0;
+    const toSurface=this.surface?.quaternion.clone().invert().multiply(this.root.quaternion);
+    const toField=toSurface?.clone().invert();
     const {anchor,plume}=this.haze.geometry.attributes;
     const {source,drift}=this.spray.geometry.attributes;
     const scatter=this.spray.visible=t<55;
@@ -176,22 +259,37 @@ export class DebrisField {
     }
     for(const b of sim.bodies){
       const big=b===main;
-      if(big&&reborn&&solid>=1)continue;
       const rad=b.radius*scale,seed=b.seed;
       const x=(b.pos.x-shift.x)*scale,y=(b.pos.y-shift.y)*scale,z=(b.pos.z-shift.z)*scale;
+      const rounding=big?smooth:0;
+      const radius=rad*(b.satellite?1:ease(0,.72,t))*(big?1+.021*smooth*(1-solid):1);
+      for(const hit of b.impacts){
+        let n=hit.n,angle=b.angle;
+        if(big&&reborn&&toSurface){
+          hit.local??=n.clone().applyQuaternion(toSurface);
+          n=hit.local.clone().applyQuaternion(toField);
+          angle=hit.angle;
+        }
+        bursts.body.setXYZW(index,x,y,z,radius);
+        bursts.normalSize.setXYZW(index,n.x,n.y,n.z,hit.size*scale);
+        bursts.rotation.setXYZW(index,seed,hit.angle,angle,rounding);
+        bursts.pulse.setXYZW(index++,(t-hit.time)/hit.life,hit.time*9+seed,0,0);
+      }
+      if(big&&reborn&&solid>=1)continue;
       const g=this.bins[big&&reborn?3:rad>.32?2:rad>.065?1:0].geometry;
       const i=g.instanceCount++;
       const {centerSize,state,phase}=g.attributes;
       const heat=Math.max(b.heat,big?smooth*1.08:0);
-      centerSize.setXYZW(i,x,y,z,rad*(b.satellite?1:ease(0,.72,t))*(big?1+.021*smooth:1));
+      centerSize.setXYZW(i,x,y,z,radius);
       state.setXYZW(i,seed,b.angle,b.kind,heat);
-      phase.setXYZW(i,b.flash,big?1-solid:1,0,0);
-      if((rad>.078||b.flash>.15)&&clouds<anchor.count){
+      phase.setXYZW(i,0,big?1-solid:1,rounding,0);
+      if(rad>.078&&clouds<anchor.count){
         const radius=rad*(2.42+Math.min(3,t*.14))+.16;
         anchor.setXYZW(clouds,x,y,z,radius);
-        plume.setXYZW(clouds++,heat+b.flash,seed,(.19+.81*Math.exp(-t*.05)+b.flash)*(big?1-solid:1),0);
+        plume.setXYZW(clouds++,heat,seed,(.19+.81*Math.exp(-t*.05))*(big?1-solid:1),0);
       }
     }
+    for(const attr of Object.values(bursts))if(attr.isInstancedBufferAttribute)attr.needsUpdate=true;
     for(const bin of this.bins){
       bin.visible=bin.geometry.instanceCount>0;
       for(const k of ['centerSize','state','phase'])bin.geometry.attributes[k].needsUpdate=true;

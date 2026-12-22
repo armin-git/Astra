@@ -45,8 +45,9 @@ void main(){
 }`;
 
 export class Remnants {
-  constructor(host,common){
+  constructor(host,common,surface){
     this.host=host;
+    this.surface=surface;
     this.uniforms={...common,orbitClock:{value:0}};
     this.material=shader(this.uniforms,fragment,{},vertex);
     this.reset();
@@ -136,6 +137,7 @@ export class Remnants {
         if(b===main||b.pos.distanceTo(main.pos)>120*main.radius)continue;
         b.pos.sub(main.pos).multiplyScalar(1/main.radius).applyQuaternion(this.view);
         b.vel.sub(main.vel).multiplyScalar(1/main.radius).applyQuaternion(this.view);
+        b.impacts.length=0;
         debris.push(b);
       }
       this.after=null;
@@ -156,7 +158,7 @@ export class Remnants {
     if(!active)return;
     active.advance(dt);
     if(this.sim)this.count=active.bodies.length;
-    this.field??=new DebrisField(this.host,this.uniforms);
+    this.field??=new DebrisField(this.host,this.uniforms,this.surface);
     this.field.root.quaternion.copy(this.view);
     this.field.update(active,!!this.after);
   }

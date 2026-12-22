@@ -7,10 +7,18 @@ const STEP=1/60, G=.251;
 export const criticalMass=.56;
 export function fragment(pos,vel,radius,kind,seed,heat){
   return {pos,vel,radius,mass:radius**3,kind,seed,heat,angle:seed*TAU,
-    ice:kind===2?radius**3:0,spin:(Math.sin(seed*251)*.038)/(radius+.044),flash:0};
+    ice:kind===2?radius**3:0,spin:(Math.sin(seed*251)*.038)/(radius+.044),flash:0,impacts:[]};
 }
 
-function collide(a,b,x,y,z,d){
+// Keep the hit on the larger body, even when the other array slot survives a merger.
+function impact(target,x,y,z,radius,speed2,time){
+  const n=new Vector3(x,y,z).normalize();
+  if(!n.lengthSq())n.set(0,0,1);
+  const size=radius*(1+.38*clamp(Math.sqrt(speed2)*2));
+  target.impacts.push({n,size,time,angle:target.angle,life:.46+1.85*ease(.005,.24,size)});
+}
+
+function collide(a,b,x,y,z,d,time){
   const total=a.mass+b.mass,fa=a.mass/total,fb=b.mass/total;
   const dx=b.vel.x-a.vel.x,dy=b.vel.y-a.vel.y,dz=b.vel.z-a.vel.z;
   const speed2=dx*dx+dy*dy+dz*dz;
@@ -18,13 +26,19 @@ function collide(a,b,x,y,z,d){
   // Contact dissipates kinetic energy. Hot, partially molten faces stick
   // at higher approach speeds than cold ice or solid crust.
   const sticky=1.6+.84*Math.min(1,a.heat+b.heat);
-  if(speed2<escape2*sticky+.00065){
-    const major=a.mass>=b.mass?a:b;
+  const merge=speed2<escape2*sticky+.00065;
+  const major=a.mass>=b.mass?a:b;
+  if(merge||x*dx+y*dy+z*dz<0){
+    if(major===a)impact(a,x,y,z,b.radius,speed2,time);
+    else impact(b,-x,-y,-z,a.radius,speed2,time);
+  }
+  if(merge){
     const spin=(a.spin*a.mass*a.radius**2+b.spin*b.mass*b.radius**2+
       .65*a.mass*fb*(z*dx-x*dz));
     a.pos.lerp(b.pos,fb);
     a.vel.lerp(b.vel,fb);
     a.kind=major.kind;a.seed=major.seed;a.satellite=major.satellite;a.angle=major.angle;
+    for(const hit of b.impacts)a.impacts.push(hit);
     a.heat=Math.min(1.45,fa*a.heat+fb*b.heat+3.5*speed2*Math.sqrt(fa*fb));
     a.ice+=b.ice;a.mass=total;a.radius=Math.cbrt(total);
     a.spin=clamp(spin/(total*a.radius**2),-.085/a.radius,.085/a.radius);
@@ -115,7 +129,7 @@ export class Accretion {
         const y=b.pos.y-p.y,z=b.pos.z-p.z;
         const d2=x*x+y*y+z*z,r=a.radius+b.radius;
         if(d2<r*r){
-          if(collide(a,b,x,y,z,Math.sqrt(d2)))this.contacts++;
+          if(collide(a,b,x,y,z,Math.sqrt(d2),this.time))this.contacts++;
           if(!b.mass)merged=true;
           continue;
         }
@@ -128,7 +142,7 @@ export class Accretion {
           const disc=approach*approach-travel2*(d2-r*r);
           if(approach>0&&disc>=0&&approach-Math.sqrt(disc)<travel2){
             const at=(approach-Math.sqrt(disc))/travel2;
-            if(collide(a,b,x+dx*at,y+dy*at,z+dz*at,r))this.contacts++;
+            if(collide(a,b,x+dx*at,y+dy*at,z+dz*at,r,this.time))this.contacts++;
             if(!b.mass)merged=true;
             continue;
           }
@@ -143,6 +157,7 @@ export class Accretion {
       a.angle+=a.spin*STEP;
       a.heat*=Math.exp(-STEP/(12+75*a.radius));
       a.flash*=.93;
+      if(a.impacts.length)a.impacts=a.impacts.filter(hit=>this.time-hit.time<hit.life);
     }
     if(merged){this.bodies=bodies.filter(b=>b.mass);this.refresh()}
     if(this.fraction>=criticalMass)this.settled+=STEP;
@@ -151,6 +166,7 @@ export class Accretion {
   }
   snapshot(){
     return {seed:this.seed,total:this.total,time:this.time,carry:this.carry,contacts:this.contacts,
+      impacts:this.bodies.flatMap((b,i)=>b.impacts.map(h=>[i,...h.n.toArray(),h.size,h.time,h.angle,h.life])),
       jets:this.jets,focus:this.focus.toArray(),settled:this.settled,bodies:this.bodies.map(b=>[
         ...b.pos.toArray(),...b.vel.toArray(),b.radius,b.kind,b.seed,b.heat,b.angle,b.spin,b.flash,b.mass,b.ice,+!!b.satellite
       ])};
@@ -170,6 +186,11 @@ export class Accretion {
       b.angle=v[10];b.spin=v[11];b.flash=v[12];b.mass=v[13];b.ice=v[14];b.satellite=!!v[15];
       return b;
     });
+    for(const h of Array.isArray(data.impacts)?data.impacts:[]){
+      if(!Array.isArray(h)||h.length!==8||!h.every(Number.isFinite)||!sim.bodies[h[0]]||
+         h[4]<=0||h[5]>sim.time||h[7]<=0||h[7]>3||sim.time-h[5]>=h[7])continue;
+      sim.bodies[h[0]].impacts.push({n:new Vector3().fromArray(h,1),size:h[4],time:h[5],angle:h[6],life:h[7]});
+    }
     sim.refresh();
     return sim;
   }

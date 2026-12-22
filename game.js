@@ -22,6 +22,7 @@ var Flight = (() => {
   __export(flight_exports, {
     advance: () => advance,
     burst: () => burst,
+    chargeDelay: () => chargeDelay,
     create: () => create,
     goal: () => goal,
     meteorCharge: () => meteorCharge,
@@ -102,8 +103,9 @@ var Flight = (() => {
   function pulseEnergy(era, assist) {
     return assist ? Math.ceil(goal(era, true) / 4) : 0;
   }
+  var chargeDelay = 700;
   function meteorCharge(ms) {
-    const progress = Math.min(1, Math.max(0, (ms - 2e3) / 8e3));
+    const progress = ms < 4e3 ? 0.25 * Math.max(0, ms - chargeDelay) / (4e3 - chargeDelay) : Math.min(1, (ms - 2e3) / 8e3);
     return { progress, scale: 1 + 3 * progress };
   }
   return __toCommonJS(flight_exports);
@@ -730,11 +732,11 @@ function updateForge(){
   for(const [i,el] of [...$('hud').querySelectorAll('.stop')].entries()){
     el.classList.toggle('active',nearest===i);
   }
-  const hint=core===0&&u.target===3?'Drag to orbit · Scroll to zoom':touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?'Click to strike · Hold 2s to charge':z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
+  const hint=core===0&&u.target===3?'Drag to orbit · Scroll to zoom':touring?'Tour in progress':z<.15?'Select a world':universe?.target===3&&(z<=.56||z>=.81)?`Click to strike · Hold ${Flight.chargeDelay/1000}s to charge`:z>.62?'Drag to orbit · Shift to pan':'Drag to rotate · Scroll to zoom';
   if($('exploreHint').textContent!==hint)$('exploreHint').textContent=hint;
 }
 function drawCharge({x,y},ms){
-  if(ms<=2000)return;
+  if(ms<=Flight.chargeDelay)return;
   const {progress:p,scale}=Flight.meteorCharge(ms);
   const t=cfg.motion?ms*.001:0;
   const w=Math.min(340,W-48),end=w*p,hue=188-170*p;
@@ -744,7 +746,7 @@ function drawCharge({x,y},ms){
     c.lineWidth=width;c.strokeStyle=color;c.stroke();
   };
   c.save();
-  c.globalAlpha=Math.min(1,(ms-2000)/180);
+  c.globalAlpha=Math.min(1,(ms-Flight.chargeDelay)/110);
   // Leave the target unobstructed even when the rail slides away from an edge.
   c.translate(x,y);
   for(const side of [-1,1]){
@@ -764,7 +766,7 @@ function drawCharge({x,y},ms){
   c.font='bold 12px monospace';c.fillStyle=ink;
   c.fillText(p===1?'OVERDRIVE':'METEOR CHARGE',0,-17);
   c.textAlign='right';c.fillStyle='white';
-  c.font='bold 15px monospace';c.fillText(Math.floor(p*100)+'%',w,-17);
+  c.font='bold 15px monospace';c.fillText(Math.max(1,Math.floor(p*100))+'%',w,-17);
   c.fillStyle='#1c3449';c.fillRect(0,-5,w,10);
   const beam=c.createLinearGradient(0,0,w,0);
   beam.addColorStop(0,'#2474ff');beam.addColorStop(.32,'#48eeff');

@@ -65,7 +65,7 @@ void main(){
       float crosswind=(dist-.091*z+width*(noise-.5)*1.15)/spread;
       float density=exp(-crosswind*crosswind*2.4)*smoothstep(.32,.64,noise);
       density*=smoothstep(0.,.08,z)*(1.-smoothstep(.52,1.,z));
-      float opacity=1.-exp(-density*stride*energy*48.);
+      float opacity=1.-exp(-density*stride*energy*29.);
       float scatter=.35+.65*day+.48*forward;
       float light=.27+.65*noise+.75*(noise-nv(flow+roll*2.7+sun*.48));
       vec3 color=mix(vec3(.32,.48,.69),vec3(1.14,1.21,1.28),light)*scatter;

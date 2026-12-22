@@ -50,8 +50,9 @@ void main(){
     // A simultaneous expanding sheet across the footprint, not a nozzle.
     float launch=.11*sqrt(r.z);
     vec2 spread=(axis*(launch+.58*reach*t)+drift*t*.15)*strength;
-    // Sink returned material below the deepest basin.
-    float radius=1.004+.39*loft*arc*strength-.34*t*t*t*t;
+    // Vary the launch energy within each jet to break up the common apex.
+    float loftScale=.27+.96*pow(r.y,2.)+.37*pow(k.z,6.);
+    float radius=1.004+.39*loft*loftScale*arc*strength-.34*t*t*t*t;
     vec3 p=normalize(vec3(spread,1.))*radius-vec3(0.,0.,1.);
     float water=0.;
   #endif
@@ -64,6 +65,11 @@ void main(){
   vec3 color=mix(grit,lava,hot);
   color=mix(color,mix(vec3(.09,.36,.54),vec3(.84,.96,1.),r.y),water);
   float opacity=.032+.16*smoothstep(.88,.99,r.z)+.43*chunk+.044*water;
+  #ifndef CITY
+    opacity*=mix(.24,.85,max(chunk,hot));
+    float landing=smoothstep(.15,.32,t)*(1.-smoothstep(.0,.022,abs(radius-1.)));
+    color+=vec3(1.5,.36,.04)*landing*(.06+chunk);
+  #endif
   tint=vec4(color,opacity);
   gl_PointSize=1.+chunk*(1.6+2.2*r.y)+hot*1.2;
 }`;

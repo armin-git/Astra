@@ -172,7 +172,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   ctx.createLinearGradient=()=>({addColorStop(){}});
   ctx.fillRect=(x,y,w)=>widths.push(w);
   ctx.fillText=text=>labels.push(text);
-  first.eval('for(const ms of [2000,6000,10000])drawCharge({x:20,y:80},ms)');
+  first.eval('for(const ms of [700,6000,10000])drawCharge({x:20,y:80},ms)');
   assert.deepEqual(widths,[340,170,340,340]);
   assert.ok(labels.includes('10.0s'));
   assert.ok(labels.includes('50%')&&labels.includes('100%'));
@@ -209,7 +209,7 @@ test('Forge restores the same world and manual strike after a fresh browser sess
     field.pointerup(event);
   }
   assert.deepEqual(shots,[1,4,4]);
-  // A drag that begins before charging stays a drag even after 2s.
+  // A drag that begins before charging stays a drag even after full charge.
   field.pointerdown(event);
   field.pointermove({...event,clientX:550});
   second.eval('held.started-=11000');
@@ -218,9 +218,10 @@ test('Forge restores the same world and manual strike after a fresh browser sess
   second.model.zoom=.34;
   second.model.aim=()=>center;
   field.pointerdown(event);
-  second.eval('held.started-=11000');
+  second.eval('held.started-=800');
   field.pointermove({...event,clientX:650});
   assert.equal(second.eval('held.x'),650);
+  second.eval('held.started-=10000');
   field.pointerup({...event,clientX:670});
   second.model.showers.tick(1.2,false,false);
   assert.equal(second.model.showers.scars[0].radius,.047*4*3.8);
@@ -251,6 +252,6 @@ test('even short orbital charges excavate a much deeper bowl and full charge lea
     assert.ok(-map.height(center)>first);
     return first;
   };
-  assert.ok(depth(5000)>3*depth(2000));
+  assert.ok(depth(5000)>3*depth(700));
   assert.ok(depth(10000)>.24);
 });
